@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://claim-platform.local/schemas/rule.schema.json",
+  "title": "Rule",
+  "description": "Admin-configurable payout rule. Pure data — no brand vocabulary in the schema. Customers define claim types via PlatformTaxonomy.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "pipeline", "priority", "outcome"],
+  "properties": {
+    "name": { "type": "string" },
+    "ruleId": { "type": ["string", "null"] },
+    "pipeline": { "type": "string", "enum": ["claims", "rto"] },
+    "enabled": { "type": "boolean", "default": true },
+    "priority": { "type": "number", "description": "Lower runs first." },
+    "scope": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "model": { "type": "array", "items": { "type": "string" } },
+        "modelYear": { "type": "array", "items": { "type": "string" } },
+        "vehicleYear": { "type": "array", "items": { "type": "string" } },
+        "channel": { "type": "array", "items": { "type": "string" } },
+        "segment": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "conditions": {
+      "type": "array",
+      "description": "AND-joined predicates against extractedFields.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["field", "op", "value"],
+        "properties": {
+          "field": { "type": "string" },
+          "op": {
+            "type": "string",
+            "enum": ["eq", "neq", "in", "nin", "gte", "lte", "gt", "lt", "regex", "exists", "between"]
+          },
+          "value": {}
+        }
+      }
+    },
+    "outcome": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decision"],
+      "properties": {
+        "decision": { "type": "string", "enum": ["approve", "hold", "reject", "manual_review"] },
+        "reasonCode": { "type": ["string", "null"] },
+        "message": { "type": ["string", "null"] },
+        "amounts": {
+          "type": "object",
+          "description": "Free-form claim-type -> amount map. Keys must match PlatformTaxonomy.claimTypes.",
+          "additionalProperties": { "type": "number" }
+        },
+        "approvedAmountSource": {
+          "type": "string",
+          "enum": ["rule_amount", "min_doc_claim_rule"],
+          "description": "rule_amount: use outcome.amounts directly. min_doc_claim_rule: min(documentAmount, claimedAmount, ruleAmount)."
+        },
+        "logic": {
+          "type": "object",
+          "description": "Free-form key -> 'AND'|'OR' map for cross-claim-type interactions (e.g. corporate_loyalty: 'OR').",
+          "additionalProperties": { "type": "string", "enum": ["AND", "OR"] }
+        },
+        "requiredDocuments": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "thenEvaluate": {
+      "type": "array",
+      "description": "Optional chained rule IDs evaluated after this one matches.",
+      "items": { "type": "string" }
+    },
+    "effectiveFrom": { "type": ["string", "null"], "description": "ISO date or null." },
+    "effectiveTo": { "type": ["string", "null"] },
+    "sourceDocument": { "type": ["string", "null"] },
+    "generatedOn": { "type": ["string", "null"] }
+  }
+}

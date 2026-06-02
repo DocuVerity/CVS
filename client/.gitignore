@@ -1,0 +1,22 @@
+# Root
+node_modules/
+.env
+
+# Frontend
+client/node_modules/
+client/dist/
+client/build/
+client/.env*
+
+# Backend
+server/node_modules/
+server/dist/
+server/build/
+server/.env*
+
+# Logs
+*.log
+
+# IDE
+.vscode/
+.idea/

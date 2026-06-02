@@ -1,0 +1,8 @@
+{
+  "engine": "selfhosted",
+  "verification": {
+    "customerVerification": "valid",
+    "vehicleVerification": "valid",
+    "documentVerification": "completed"
+  }
+}

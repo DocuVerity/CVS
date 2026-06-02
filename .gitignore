@@ -1,0 +1,112 @@
+# Dependencies
+node_modules/
+
+
+# Environment variables
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+client/.env.production
+
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Python
+venv/
+env/
+ENV/
+*.pyc
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Database
+*.sqlite
+*.db
+
+# Uploads
+uploads/
+temp/vscode/
+
+# Python OCR / LLM generated
+server/python-service/*_images/
+server/python-service/*_images_attempt_*/
+server/python-service/*_extracted.txt
+server/python-service/*_extracted*.txt
+
+# Processing folders
+server/python-service/input/
+server/python-service/output/
+server/python-service/base_services/data/
+server/python-service/base_services/runs/
+server/python-service/tactical_services/data/
+
+# Downloads
+server/python-service/**/downloads/
+
+# Intermediate rule files
+**/intermediate/
+**/status.json
+**/mapper.json
+**/rules.json
+**/extended_rules.json
+
+# Logs
+tactical_logs.txt
+
+# Documents
+*.pdf
+*.xlsx
+*.xls
+*.docx
+*.csv
+
+# claim-platform specific
+.venv/
+.tf-workdirs/
+*.tfstate
+*.tfstate.backup
+.terraform/
+.terraform.lock.hcl
+python-service/.venv/
+python-service/temp_images/
+python-service/processed_documents/
+python-service/failed_batch/
+.playwright-mcp/
+
+# Screenshots produced during dev — don't ship to public repo
+phase*-*.png
+revamp-*.png
+phase0-*.png
+
+# JSON rule seed contains customer-specific bulletin data
+python-service/march_26_rules.seed.json

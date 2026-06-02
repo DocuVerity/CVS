@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://claim-platform.local/schemas/job.schema.json",
+  "title": "JobResult",
+  "description": "Output shape returned by both engines (bedrock + selfhosted) after processing a PDF. Engine-agnostic — the rule evaluator on the Node side consumes this directly.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["chassisNumber", "extractedFields", "documents", "verification"],
+  "properties": {
+    "chassisNumber": { "type": "string" },
+    "engine": { "type": "string", "enum": ["bedrock", "selfhosted"] },
+    "extractedFields": {
+      "type": "object",
+      "description": "Flat key-value bag the rule evaluator reads. Values are either strings, numbers, or booleans.",
+      "additionalProperties": {
+        "oneOf": [
+          { "type": "string" },
+          { "type": "number" },
+          { "type": "boolean" },
+          { "type": "null" }
+        ]
+      }
+    },
+    "documents": {
+      "type": "object",
+      "description": "Per-document classification results — { documentType: { present, validated, vinMatch?, customerNameMatch?, stampPresent?, signaturePresent? } }",
+      "additionalProperties": { "type": "object" }
+    },
+    "verification": {
+      "type": "object",
+      "description": "High-level verification flags computed by the engine.",
+      "additionalProperties": false,
+      "properties": {
+        "customerVerification": { "type": "string", "enum": ["valid", "invalid", "unknown"] },
+        "vehicleVerification": { "type": "string", "enum": ["valid", "inconsistent", "unknown"] },
+        "documentVerification": { "type": "string", "enum": ["completed", "pending", "unknown"] }
+      }
+    },
+    "errors": {
+      "type": "array",
+      "items": { "type": "string" }
+    }
+  }
+}

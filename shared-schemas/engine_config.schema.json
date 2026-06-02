@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://claim-platform.local/schemas/engine_config.schema.json",
+  "title": "EngineConfig",
+  "description": "Singleton document controlling which extraction engine the platform uses (bedrock or selfhosted) and the credentials / fleet metadata for that engine.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["engine"],
+  "properties": {
+    "engine": {
+      "type": "string",
+      "enum": ["bedrock", "selfhosted"],
+      "description": "Active engine. Defaults to 'bedrock' on a fresh deployment."
+    },
+    "aws": {
+      "type": "object",
+      "description": "AWS credentials shared by both engines. Stored AES-256-GCM encrypted; never persisted in plaintext.",
+      "additionalProperties": false,
+      "properties": {
+        "accessKeyIdCiphertext": { "type": "string" },
+        "secretAccessKeyCiphertext": { "type": "string" },
+        "region": { "type": "string", "default": "ap-south-1" },
+        "lastValidatedAt": { "type": ["string", "null"], "format": "date-time" },
+        "lastValidationError": { "type": ["string", "null"] }
+      }
+    },
+    "bedrock": {
+      "type": "object",
+      "description": "Settings for the Bedrock engine. Models are admin-editable with a warning that incompatible models break extractor prompts.",
+      "additionalProperties": false,
+      "properties": {
+        "textModelId": {
+          "type": "string",
+          "default": "apac.anthropic.claude-3-7-sonnet-20250219-v1:0"
+        },
+        "visionModelId": {
+          "type": "string",
+          "default": "apac.anthropic.claude-3-7-sonnet-20250219-v1:0"
+        }
+      }
+    },
+    "selfhosted": {
+      "type": "object",
+      "description": "Settings for the self-hosted PaddleOCR + Bedrock-Vision engine running on a fleet of EC2 instances.",
+      "additionalProperties": false,
+      "properties": {
+        "sqsJobsQueueUrl": { "type": ["string", "null"] },
+        "sqsResultsQueueUrl": { "type": ["string", "null"] },
+        "fleetSize": { "type": "integer", "minimum": 0, "default": 0 },
+        "instanceType": { "type": "string", "default": "t3.medium" },
+        "region": { "type": "string", "default": "ap-south-1" },
+        "fleetStatus": {
+          "type": "string",
+          "enum": [
+            "not_provisioned",
+            "provisioning",
+            "code_push",
+            "smoke_test",
+            "ready",
+            "failed"
+          ],
+          "default": "not_provisioned"
+        },
+        "lastSmokeTestAt": { "type": ["string", "null"], "format": "date-time" },
+        "lastSmokeTestError": { "type": ["string", "null"] }
+      }
+    },
+    "updatedAt": { "type": "string", "format": "date-time" },
+    "updatedBy": { "type": "string" }
+  }
+}
