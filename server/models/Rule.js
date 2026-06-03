@@ -12,7 +12,7 @@ const ConditionSchema = new mongoose.Schema(
         field: { type: String, required: true },
         op: {
             type: String,
-            enum: ['eq', 'neq', 'in', 'nin', 'gte', 'lte', 'gt', 'lt', 'regex', 'exists', 'between'],
+            enum: ['eq', 'neq', 'in', 'nin', 'gte', 'lte', 'gt', 'lt', 'regex', 'exists', 'between', 'family_linked'],
             required: true
         },
         // Schema.Types.Mixed because value can be string/number/array/etc.

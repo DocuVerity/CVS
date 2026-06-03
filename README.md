@@ -11,13 +11,14 @@ A dealer uploads a PDF tied to a chassis number. The system extracts the documen
 1. [What this is](#what-this-is)
 2. [Status — what's done, what's pending](#status--whats-done-whats-pending)
 3. [Architecture at a glance](#architecture-at-a-glance)
-4. [Repository layout](#repository-layout)
-5. [What every module does](#what-every-module-does)
-6. [Setup — local development](#setup--local-development)
-7. [First-run admin walkthrough](#first-run-admin-walkthrough)
-8. [Running tests](#running-tests)
-9. [Production deployment](#production-deployment)
-10. [Why this exists](#why-this-exists)
+4. [Family Relationship Resolution](#family-relationship-resolution)
+5. [Repository layout](#repository-layout)
+6. [What every module does](#what-every-module-does)
+7. [Setup — local development](#setup--local-development)
+8. [First-run admin walkthrough](#first-run-admin-walkthrough)
+9. [Running tests](#running-tests)
+10. [Production deployment](#production-deployment)
+11. [Why this exists](#why-this-exists)
 
 ---
 
@@ -50,6 +51,7 @@ Key capabilities:
 - Phase 5: Setup wizard + RTO as second pipeline + QA tabs (Brute Force + Sample Testing) + `install.sh` / `install.ps1`.
 - Phase 6: Audit log model + middleware + UI panel + System Health page + Packer AMI config + structured JSON logger + correlation IDs.
 - UI revamp: design tokens (brand/surface/ink/sidebar), Inter font, depth treatment, sectioned sidebar, gradient login.
+- **Family Relationship Resolution**: deterministic resolver (`server/services/familyRelationResolver.js`) for KYC ↔ RC kinship using S/O, W/O, D/O, H/O markers + father's-name reciprocity + address cohabitation. New `family_linked` rule operator. Auditor UI shows a `RelationshipBadge` with hover-evidence. **17 new tests** (11 resolver + 6 operator) wired into `npm test`.
 - **Connection page**: bootstrap UI for the admin to point the platform at any MongoDB and Redis instance. Server boots in "needs configuration" mode if `MONGO_URI` / `REDIS_URL` aren't set.
 
 ### Pending — needs real infrastructure to validate
@@ -103,6 +105,83 @@ Data flow per dealer upload:
 5. **Self-hosted path** (planned for v1.1 sync; SQS-based async exists today): server enqueues to SQS, an EC2 worker processes it and POSTs the result back to the server.
 6. Server runs the result through `ruleEvaluator.js` with the active rules + taxonomy.
 7. Decision + extracted data is persisted on the matched record.
+
+---
+
+## Family Relationship Resolution
+
+CVS used to compare the claimant's KYC name against the RC owner's name with a string-exact match. That false-rejected legitimate cases the platform now has to handle:
+
+- A spouse claims on the other spouse's vehicle (RC is in *xyz*'s name, claim is filed by *ayz* who is *xyz*'s wife).
+- Loyalty earned on vehicle 1 (registered to *xyz*) is consumed on vehicle 2 (bought in spouse *ayz*'s name) — the loyalty-linkage breaks under string-match because the previous-RC-owner ≠ new-RC-owner, even though the household entitlement is intact.
+
+Indian KYC documents carry this information explicitly — Aadhaar's `C/O` field, the `S/O` / `W/O` / `D/O` / `H/O` markers in addresses, and the father's-name on PAN and DL — so we can resolve the relationship deterministically, with no LLM call on the hot path.
+
+### What the resolver consumes
+
+Pulled from `extractedFields` after the engine runs and from the matched master record:
+
+- **Aadhaar:** `name`, `dob`, `gender`, `address`, `care_of`
+- **PAN:** `name`, `dob`, `fathers_name`
+- **DL / Driving License:** `name`, `dob`, `gender`, `address`, `fathers_name`
+- **RC:** `owner_name`, `owner_dob`, `owner_gender`, `owner_fathers_name`, `address`
+- **Master record:** `customerName` (the canonical entitlement-holder)
+
+### Inference ladder
+
+The resolver returns the highest-confidence relationship that fired, plus *all* triggered evidence so an auditor sees the full case. From most to least decisive:
+
+| Tier | Confidence | Trigger |
+|---|---|---|
+| `self` | 0.92–0.99 | Same Aadhaar/PAN/DL number, OR name token-set ratio ≥ 0.95 (boosted to 0.98 if DOB also matches) |
+| `spouse` / `parent` / `child` | 0.95 | Explicit kinship marker (`S/O`, `W/O`, `D/O`, `H/O`) on Aadhaar `care_of` or RC owner-name field, with referent name matching the master holder |
+| `parent` (reciprocal) | 0.85 | PAN/DL `fathers_name` of claimant matches the master holder's name |
+| `child` (reciprocal) | 0.85 | RC `owner_fathers_name` matches the claimant's name |
+| `sibling` | 0.75 | Same `fathers_name` on both KYC bundles AND addresses share PIN + ≥ 60% token Jaccard |
+| `spouse` (heuristic) | 0.6 | Same address + same surname + opposite gender + age delta ≤ 25y |
+| `household_member` | 0.4 | Address cohabitation only |
+| `unrelated` | 0.2 | Names diverge cleanly with no other signals |
+| `unknown` | 0 | KYC bundle missing or insufficient |
+
+The verdict is persisted on the matched record as `relationshipVerdict: { relationship, confidence, evidence[] }` and surfaced as a coloured `RelationshipBadge` in the auditor's record-detail drawer.
+
+### The `family_linked` rule operator
+
+Admins decide what counts as "close enough" through the existing rules engine — no relationship → payout-type binding is hardcoded. A new condition operator `family_linked` is registered in [`server/services/ruleEvaluator.js`](server/services/ruleEvaluator.js) and added to the `Rule` `op` enum.
+
+A rule conditioning on relationship looks like this:
+
+```json
+{
+  "name": "loyalty-self-or-spouse",
+  "pipeline": "claims",
+  "priority": 10,
+  "conditions": [
+    { "field": "relationship", "op": "family_linked", "value": ["self", "spouse"] },
+    { "field": "relationshipConfidence", "op": "gte", "value": 0.85 }
+  ],
+  "outcome": {
+    "decision": "approve",
+    "reasonCode": "FAMILY_LINKED",
+    "amounts": { "loyalty": 7000 }
+  }
+}
+```
+
+`relationship` and `relationshipConfidence` are injected into the rule-evaluator's `extractedFields` view *before* evaluation, so they compose with every other condition operator (combine with `gte` for confidence floors, with scope filters by model/year, etc.).
+
+### Failure semantics
+
+- `unknown` is the safe default when KYC fields aren't in the extracted bundle — it never auto-approves and never auto-rejects. Admin rules decide whether `unknown` falls through to legacy string-match, routes to manual review, or rejects.
+- The resolver is a *pre-filter* on the rule engine, not a replacement for it. If no rule fires, the existing lot-action fallback (`taxonomy.lotActionMap[lotType]`) still applies.
+- The verdict is computed once per upload and persisted with the record. Re-running the rules engine (e.g. via the QA Brute Force tab) re-uses the stored verdict — no re-extraction needed.
+
+### Tests
+
+The resolver and the operator are covered by two new test files, both wired into `npm test`:
+
+- `server/tests/familyRelationResolver.test.js` — 11 tests covering self / spouse via W/O / spouse via H/O reciprocal / parent via S/O / parent via father-name reciprocity / sibling / household / address-only / unknown / unrelated / cross-spouse loyalty.
+- `server/tests/ruleEvaluatorFamilyLinked.test.js` — 6 tests covering operator registration, allow-list pass/miss, `unknown` behaviour, and confidence-floor composition.
 
 ---
 
@@ -367,7 +446,7 @@ After `npm run seed` and the three services running:
 
 ```bash
 cd server
-npm test                                # rule evaluator (7 tests) + cross-engine parity (3 tests)
+npm test                                # 27 tests: rule evaluator (7) + cross-engine parity (3) + family resolver (11) + family_linked operator (6)
 ```
 
 The rule-evaluator tests are the **non-negotiable Phase 3 gate** — they verify that the new data-driven evaluator produces the same decision as the old hardcoded approver across the lot fallback / scope / priority / disabled-rule / `in`-operator / out-of-scope cases.

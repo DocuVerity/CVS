@@ -22,6 +22,7 @@ const Rule = require('../models/Rule');
 const PlatformTaxonomy = require('../models/PlatformTaxonomy');
 const { decrypt } = require('../services/secretStore');
 const { evaluate } = require('../services/ruleEvaluator');
+const { resolveFamilyRelation } = require('../services/familyRelationResolver');
 
 const PYTHON_SERVICE_URL = process.env.PYTHON_SERVICE_URL || 'http://localhost:5500';
 
@@ -105,9 +106,23 @@ const uploadAndProcess = async (req, res) => {
             Rule.find({ pipeline, enabled: true }).sort({ priority: 1 }).lean()
         ]);
 
+        // Family-relationship resolution. Runs before rule evaluation so admin
+        // rules can condition on `relationship` / `relationshipConfidence` via
+        // the `family_linked` operator. Verdict is also persisted on the
+        // record for the auditor UI.
+        const familyVerdict = resolveFamilyRelation({
+            extractedFields: jobResult.extractedFields || {},
+            record
+        });
+        const fieldsWithRelationship = {
+            ...(jobResult.extractedFields || {}),
+            relationship: familyVerdict.relationship,
+            relationshipConfidence: familyVerdict.confidence
+        };
+
         const ruleVerdict = evaluate(
             {
-                extractedFields: jobResult.extractedFields || {},
+                extractedFields: fieldsWithRelationship,
                 record: {
                     model: record.model,
                     modelYear: record.my,
@@ -123,6 +138,7 @@ const uploadAndProcess = async (req, res) => {
 
         record.extractedData = jobResult;
         record.verificationResult = ruleVerdict;
+        record.relationshipVerdict = familyVerdict;
         if (ruleVerdict.decision === 'approve') record.status = 'Processed 1st Lot';
         else if (ruleVerdict.decision === 'hold') record.status = 'Under 1st Lot Review';
         else if (ruleVerdict.decision === 'reject') record.status = 'Rejected - Second Lot Pending';
@@ -137,6 +153,8 @@ const uploadAndProcess = async (req, res) => {
                 verification: jobResult.verification,
                 decision: ruleVerdict.decision,
                 reasons: ruleVerdict.reasons,
+                relationship: familyVerdict.relationship,
+                relationshipConfidence: familyVerdict.confidence,
                 recordId: record._id
             }
         });

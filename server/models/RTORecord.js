@@ -116,7 +116,15 @@ const rtoRecordSchema = new mongoose.Schema({
     }],
 
     email: { type: String },
-    customId: { type: Number }
+    customId: { type: Number },
+
+    // Family-relationship verdict produced by familyRelationResolver during the
+    // audit pipeline. Loose Mixed shape mirrors extracted_data; see
+    // server/services/familyRelationResolver.js for the canonical schema.
+    relationshipVerdict: {
+      type: mongoose.Schema.Types.Mixed,
+      default: undefined
+    }
 }, { timestamps: true });
 
 

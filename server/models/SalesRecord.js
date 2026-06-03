@@ -181,6 +181,14 @@ const salesRecordSchema = new mongoose.Schema({
       loyalty_claim_approved: { type: Number, default: 0 },
       exchange_claim_approved: { type: Number, default: 0 }
     },
+
+    // Family-relationship verdict produced by familyRelationResolver during the
+    // audit pipeline. Loose Mixed shape mirrors extracted_data; see
+    // server/services/familyRelationResolver.js for the canonical schema.
+    relationshipVerdict: {
+      type: mongoose.Schema.Types.Mixed,
+      default: undefined
+    },
 }, { timestamps: true });
 
 salesRecordSchema.index({ dealerCode: 1, status: 1 });

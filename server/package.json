@@ -8,7 +8,7 @@
     "dev": "nodemon server.js",
     "seed": "node scripts/seedAdmin.js",
     "migrate-rules": "node scripts/migrateRulesFromBulletinJson.js",
-    "test": "node tests/ruleEvaluator.test.js && node tests/crossEngineParity.test.js"
+    "test": "node tests/ruleEvaluator.test.js && node tests/crossEngineParity.test.js && node tests/familyRelationResolver.test.js && node tests/ruleEvaluatorFamilyLinked.test.js"
   },
   "dependencies": {
     "@ark-ui/react": "^5.35.0",

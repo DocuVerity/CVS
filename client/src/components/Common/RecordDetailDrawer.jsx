@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
 import StatusProgressBar from './StatusProgressBar';
+import RelationshipBadge from './RelationshipBadge';
 
 const FIELD_LABELS = {
     dealerCode: 'Dealer Code',
@@ -47,7 +48,7 @@ function formatValue(key, value) {
 }
 
 // Keys that are internal/not useful to show
-const EXCLUDE_KEYS = ['_id', '__v', 'uploadData1stLot', 'uploadDataFinalLot', 'uploadData2ndLot', 'brand', 'brandId'];
+const EXCLUDE_KEYS = ['_id', '__v', 'uploadData1stLot', 'uploadDataFinalLot', 'uploadData2ndLot', 'brand', 'brandId', 'relationshipVerdict'];
 
 const RecordDetailDrawer = ({ record, onClose }) => {
     // Close on Escape
@@ -91,6 +92,11 @@ const RecordDetailDrawer = ({ record, onClose }) => {
                         status={record.status || 'Pending for Submission'}
                         className="w-full max-w-full shadow-none border-0 bg-transparent p-0"
                     />
+                    {record.relationshipVerdict && (
+                        <div className="mt-3">
+                            <RelationshipBadge verdict={record.relationshipVerdict} />
+                        </div>
+                    )}
                 </div>
 
                 {/* Fields */}

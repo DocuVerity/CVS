@@ -27,7 +27,10 @@ const COMPARATORS = {
     lt: (a, b) => num(a) < num(b),
     regex: (a, b) => new RegExp(b).test(String(a ?? '')),
     exists: (a) => a !== undefined && a !== null && a !== '',
-    between: (a, b) => Array.isArray(b) && b.length === 2 && num(a) >= num(b[0]) && num(a) <= num(b[1])
+    between: (a, b) => Array.isArray(b) && b.length === 2 && num(a) >= num(b[0]) && num(a) <= num(b[1]),
+    // family_linked: passes when the resolver-derived relationship is in the allow-list.
+    // Use on field 'relationship', value e.g. ['self', 'spouse'].
+    family_linked: (a, b) => Array.isArray(b) && b.includes(String(a ?? 'unknown'))
 };
 
 function num(v) {
