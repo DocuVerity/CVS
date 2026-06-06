@@ -1,6 +1,7 @@
 const xlsx = require('xlsx');
 const { SalesRecord } = require('../models');
 const { updateRecordStatus, calculateSubmissionDeadline } = require('../services/statusAutomation.service');
+const { markRetailMasterUploaded } = require('../middleware/uploadGate.middleware');
 
 const parseDate = (value) => {
     if (!value) return undefined;
@@ -321,6 +322,14 @@ const importSalesRecords = async (req, res) => {
             } catch (upsertError) {
                 failedCount++;
                 errors.push({ row: rowNum, error: upsertError.message });
+            }
+        }
+
+        // The retail (sales) file landing in the system is the gate that opens
+        // dealer document uploads. Flip the flag once at least one row imported.
+        if (successCount > 0) {
+            try { await markRetailMasterUploaded(); } catch (e) {
+                console.error('markRetailMasterUploaded failed:', e.message);
             }
         }
 

@@ -1,17 +1,22 @@
 import React, { useState, useEffect } from 'react';
-import { getSalesRecords, deleteSalesRecord, bulkDeleteSales, exportSalesRecordsRequest } from '../services/api';
+import { getSalesRecords, deleteSalesRecord, bulkDeleteSales, exportSalesRecordsRequest, getUploadGate } from '../services/api';
 import Modal from '../components/Common/Modal';
 import Loader from '../components/Common/Loader';
 import UploadDataForm from '../components/UploadData/UploadDataForm';
 import SalesImportModal from '../components/UploadData/SalesImportModal';
 import AdvancedSearch from '../components/Dealers/AdvancedSearch';
-import { Search, Plus, Trash2, Edit, ChevronLeft, ChevronRight, CheckSquare, Square, Upload, Download, ArrowDown } from 'lucide-react';
+import { Search, Plus, Trash2, Edit, ChevronLeft, ChevronRight, CheckSquare, Square, Upload, Download, ArrowDown, Lock, CheckCircle2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import toast from 'react-hot-toast';
 import { useBrand } from '../context/BrandContext';
+import { useAuth } from '../context/AuthContext';
 
 const UploadDataPage = () => {
     const { brand } = useBrand();
+    const { user } = useAuth();
+    const role = (user?.role || '').toLowerCase();
+    const isDealer = role === 'dealer';
+    const [gateOpen, setGateOpen] = useState(null);
     const [records, setRecords] = useState([]);
     const [loading, setLoading] = useState(true);
     const [isExporting, setIsExporting] = useState(false);
@@ -47,6 +52,14 @@ const UploadDataPage = () => {
     useEffect(() => {
         fetchRecords();
     }, [params, brand]);
+
+    useEffect(() => {
+        let cancelled = false;
+        getUploadGate()
+            .then(({ data }) => { if (!cancelled) setGateOpen(!!data?.data?.retailMasterUploaded); })
+            .catch(() => { if (!cancelled) setGateOpen(false); });
+        return () => { cancelled = true; };
+    }, []);
 
     const fetchRecords = async () => {
         setLoading(true);
@@ -163,6 +176,16 @@ const UploadDataPage = () => {
                 <div>
                     <h1 className="text-2xl font-bold text-gray-900 dark:text-white">Upload Data</h1>
                     <p className="text-gray-500 text-sm">Manage and upload sales records</p>
+                    {!isDealer && gateOpen === false && (
+                        <p className="mt-1 text-xs text-amber-700 inline-flex items-center gap-1">
+                            <Lock size={12} /> Dealer document uploads are locked until you import the retail file.
+                        </p>
+                    )}
+                    {!isDealer && gateOpen === true && (
+                        <p className="mt-1 text-xs text-emerald-700 inline-flex items-center gap-1">
+                            <CheckCircle2 size={12} /> Dealer uploads enabled — retail file received.
+                        </p>
+                    )}
                 </div>
                 <div className="flex gap-3">
                     {selectedIds.length > 0 && (
@@ -173,13 +196,15 @@ const UploadDataPage = () => {
                             <Trash2 size={18} /> Delete ({selectedIds.length})
                         </button>
                     )}
-                    <button
-                        onClick={() => setIsImportOpen(true)}
-                        className="flex items-center gap-2 px-4 py-2 dark:border-gray-700 bg-white dark:bg-dark-card rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors shadow-sm"
-                    >
-                        <Upload size={18} />
-                        Import
-                    </button>
+                    {!isDealer && (
+                        <button
+                            onClick={() => setIsImportOpen(true)}
+                            className="flex items-center gap-2 px-4 py-2 dark:border-gray-700 bg-white dark:bg-dark-card rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors shadow-sm"
+                        >
+                            <Upload size={18} />
+                            Import Retail File
+                        </button>
+                    )}
                     <div className="relative group z-50">
                         <button className="flex items-center gap-2 px-4 py-2 dark:border-gray-700 bg-white dark:bg-dark-card rounded-lg text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-800 transition-colors shadow-sm">
                             <Download size={18} />
@@ -292,7 +317,17 @@ const UploadDataPage = () => {
             </Modal>
 
             <Modal isOpen={isImportOpen} onClose={() => setIsImportOpen(false)} title={`Import Sales Data - ${brand}`}>
-                <SalesImportModal brand={brand} onSuccess={() => { setIsImportOpen(false); fetchRecords(); }} onClose={() => setIsImportOpen(false)} />
+                <SalesImportModal
+                    brand={brand}
+                    onSuccess={() => {
+                        setIsImportOpen(false);
+                        fetchRecords();
+                        getUploadGate()
+                            .then(({ data }) => setGateOpen(!!data?.data?.retailMasterUploaded))
+                            .catch(() => {});
+                    }}
+                    onClose={() => setIsImportOpen(false)}
+                />
             </Modal>
         </div>
     );

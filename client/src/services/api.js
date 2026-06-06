@@ -110,6 +110,7 @@ export const deleteAuditor = (id) => api.delete(`/auditors/${id}`);
 
 // Setup state
 export const getSetupState = () => api.get('/setup');
+export const getUploadGate = () => api.get('/setup/upload-gate');
 export const setSetupStep = (step, value) => api.post('/setup/step', { step, value });
 
 // Engine config

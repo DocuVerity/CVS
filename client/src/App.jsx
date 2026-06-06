@@ -16,6 +16,7 @@ import RulesEditorPage from './pages/RulesEditorPage';
 import Ec2FleetPage from './pages/Ec2FleetPage';
 import SystemHealthPage from './pages/SystemHealthPage';
 import UploadDataPage from './pages/UploadDataPage';
+import DealerUploadDataPage from './pages/DealerUploadDataPage';
 import FirstLotReviewPage from './pages/FirstLotReviewPage';
 import FinalReviewPage from './pages/FinalReviewPage';
 import AllReviewPage from './pages/AllReviewPage';
@@ -124,7 +125,7 @@ function App() {
 
                         {/* Dealer — Phase 1 will introduce a generic upload page */}
                         <Route path="/dealer/dashboard" element={<PrivatePage><DashboardPage /></PrivatePage>} />
-                        <Route path="/dealer/upload-data" element={<PrivatePage><UploadDataPage /></PrivatePage>} />
+                        <Route path="/dealer/upload-data" element={<PrivatePage><DealerUploadDataPage /></PrivatePage>} />
 
                         <Route path="*" element={<Navigate to="/login" replace />} />
                     </Routes>

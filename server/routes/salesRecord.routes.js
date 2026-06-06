@@ -33,6 +33,7 @@ const auth = [protect, authorizeBrand];
 const auditorUp = [protect, authorizeBrand, roleGuard('auditor', 'admin', 'superadmin')];
 const adminUp = [protect, authorizeBrand, roleGuard('admin', 'superadmin')];
 const { canUploadDocument, canDeleteDocument } = require('../middleware/auth.middleware');
+const { requireRetailMaster } = require('../middleware/uploadGate.middleware');
 
 router.route('/')
     .get(auth, getSalesRecords)
@@ -44,13 +45,14 @@ router.route('/:id')
     .put(auth, updateSalesRecord)
     .delete(auditorUp, deleteSalesRecord);
 
-// Document Endpoints
-router.post('/:recordId/upload-first-lot', auth, canUploadDocument, upload.single('file'), docAccessController.uploadFirstLotDocument);
-router.post('/:recordId/upload-final-lot', auth, canUploadDocument, upload.single('file'), docAccessController.uploadFinalLotDocument);
+// Document Endpoints — dealers gated until auditor uploads the retail (sales) file
+router.post('/:recordId/upload-first-lot', auth, canUploadDocument, requireRetailMaster, upload.single('file'), docAccessController.uploadFirstLotDocument);
+router.post('/:recordId/upload-final-lot', auth, canUploadDocument, requireRetailMaster, upload.single('file'), docAccessController.uploadFinalLotDocument);
 router.get('/:id/document/view', auth, docAccessController.getDocumentViewUrl);
 router.delete('/:id/document', auth, canDeleteDocument, docAccessController.deleteDocument);
 
-router.post('/import', auth, uploadMemory.single('file'), require('../controllers/salesRecord.controller').importSalesRecords);
+// Bulk Excel import is the auditor/admin's "retail file" upload — dealers cannot run it
+router.post('/import', auditorUp, uploadMemory.single('file'), require('../controllers/salesRecord.controller').importSalesRecords);
 router.get('/export', auth, require('../controllers/salesRecord.controller').exportSalesRecords);
 router.post('/bulk-delete', auditorUp, bulkDeleteSales);
 

@@ -17,6 +17,7 @@ const auth = [protect, authorizeBrand];
 const auditorUp = [protect, authorizeBrand, roleGuard('auditor', 'admin', 'superadmin')];
 const adminUp = [protect, authorizeBrand, roleGuard('admin', 'superadmin')];
 const { canUploadDocument, canDeleteDocument } = require('../middleware/auth.middleware');
+const { requireRetailMaster } = require('../middleware/uploadGate.middleware');
 
 router.route('/')
     .get(auth, getClaimsRecords)
@@ -28,13 +29,13 @@ router.route('/:id')
     .put(auth, updateClaimsRecord)
     .delete(auditorUp, deleteClaimsRecord);
 
-// Document Endpoints
-router.post('/:recordId/upload-first-lot', auth, canUploadDocument, upload.single('file'), docAccessController.uploadFirstLotDocument);
-router.post('/:recordId/upload-final-lot', auth, canUploadDocument, upload.single('file'), docAccessController.uploadFinalLotDocument);
+// Document Endpoints — dealers gated until auditor uploads the retail file
+router.post('/:recordId/upload-first-lot', auth, canUploadDocument, requireRetailMaster, upload.single('file'), docAccessController.uploadFirstLotDocument);
+router.post('/:recordId/upload-final-lot', auth, canUploadDocument, requireRetailMaster, upload.single('file'), docAccessController.uploadFinalLotDocument);
 router.get('/:id/document/view', auth, docAccessController.getDocumentViewUrl);
 router.delete('/:id/document', auth, canDeleteDocument, docAccessController.deleteDocument);
 
-router.post('/import', auth, uploadMemory.single('file'), require('../controllers/claimsRecord.controller').importClaimsRecords);
+router.post('/import', auditorUp, uploadMemory.single('file'), require('../controllers/claimsRecord.controller').importClaimsRecords);
 router.get('/export', auth, require('../controllers/claimsRecord.controller').exportClaimsRecords);
 router.post('/bulk-delete', auditorUp, bulkDeleteClaims);
 

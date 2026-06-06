@@ -26,4 +26,21 @@ const updateSetupStep = async (req, res) => {
     }
 };
 
-module.exports = { getSetupState, updateSetupStep };
+/**
+ * Lightweight, role-agnostic flag that the dealer UI polls to decide whether
+ * the document-upload UI should be enabled. Returns just the boolean so we
+ * never leak full setup state to dealers.
+ */
+const getUploadGate = async (_req, res) => {
+    try {
+        const state = await SetupState.getOrCreate();
+        res.json({
+            success: true,
+            data: { retailMasterUploaded: !!state?.steps?.retailMasterUploaded }
+        });
+    } catch (error) {
+        res.status(500).json({ success: false, message: error.message });
+    }
+};
+
+module.exports = { getSetupState, updateSetupStep, getUploadGate };
