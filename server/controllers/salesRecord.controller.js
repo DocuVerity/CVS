@@ -34,8 +34,9 @@ const getSalesRecords = async (req, res) => {
         limit = parseInt(limit) || 10;
         const skip = (page - 1) * limit;
 
-        // req.brandFilter is injected by authorizeBrand middleware
-        // It already contains { brand, dealerCode } for dealers, { brand } for auditors/admins
+        // req.brandFilter is injected by tenantScope middleware:
+        //   - dealers get { dealerCode } so they only see their own records
+        //   - auditors / admins get {} (full visibility within this deployment)
         let query = { ...req.brandFilter };
 
         if (search) {
@@ -51,12 +52,11 @@ const getSalesRecords = async (req, res) => {
                 }
             ];
             // Clear top-level fields since they're now in $and
-            delete query.brand;
             delete query.dealerCode;
         }
 
 
-        const reservedKeys = ['page', 'limit', 'sort', 'search', 'format', 'brand', 'status'];
+        const reservedKeys = ['page', 'limit', 'sort', 'search', 'format', 'status'];
         const schemaPaths = SalesRecord.schema.paths;
 
         Object.keys(req.query).forEach(key => {
@@ -101,8 +101,7 @@ const createSalesRecord = async (req, res) => {
     try {
         const recordData = { ...req.body };
 
-        // Enforce brand from JWT — cannot be overridden by request body
-        if (req.brandFilter.brand) recordData.brand = req.brandFilter.brand;
+        // Enforce dealer scope from JWT — cannot be overridden by request body
         if (req.brandFilter.dealerCode) recordData.dealerCode = req.brandFilter.dealerCode;
 
         if (!recordData.submissionDeadline) {
@@ -183,7 +182,7 @@ const deleteSalesRecord = async (req, res) => {
 const bulkDeleteSales = async (req, res) => {
     try {
         const { ids } = req.body;
-        // Scope deletion to brand filter — cannot delete other brands' records
+        // Scope deletion to tenant filter (dealers can only delete their own records)
         await SalesRecord.deleteMany({ _id: { $in: ids }, ...req.brandFilter });
         res.json({ success: true, message: `Deleted ${ids.length} records` });
     } catch (error) {
@@ -195,10 +194,6 @@ const importSalesRecords = async (req, res) => {
     if (!req.file) {
         return res.status(400).json({ success: false, message: 'No file uploaded' });
     }
-
-    // Brand comes from JWT via authorizeBrand — NOT from req.body
-    const brand = req.brandFilter.brand;
-    if (!brand) return res.status(400).json({ success: false, message: 'Brand context is missing from your token' });
 
     try {
         const workbook = xlsx.read(req.file.buffer, { type: 'buffer' });
@@ -233,7 +228,6 @@ const importSalesRecords = async (req, res) => {
             const addedTime = parseDate(getVal(['Added Time', 'AddedTime'])) || new Date();
 
             const data = {
-                brand: brand, // Set brand
                 status: getVal('Status') || 'Pending for Submission',
                 addedTime: addedTime,
                 submissionDeadline: calculateSubmissionDeadline(addedTime),
@@ -309,7 +303,7 @@ const importSalesRecords = async (req, res) => {
 
             try {
                 const record = await SalesRecord.findOneAndUpdate(
-                    { chasisNumber: data.chasisNumber, brand }, // Compound key — brand scoped
+                    { chasisNumber: data.chasisNumber },
                     data,
                     { upsert: true, new: true }
                 );
@@ -352,10 +346,10 @@ const importSalesRecords = async (req, res) => {
 const exportSalesRecords = async (req, res) => {
     try {
         const { format, ...filters } = req.query;
-        // Start with brandFilter — cannot export other brands' data
+        // Start with tenant filter (dealers can only export their own records)
         let query = { ...req.brandFilter };
 
-        const reservedKeys = ['page', 'limit', 'sort', 'search', 'format', 'brand'];
+        const reservedKeys = ['page', 'limit', 'sort', 'search', 'format'];
 
         if (filters.search) {
             query.$and = [
@@ -368,7 +362,6 @@ const exportSalesRecords = async (req, res) => {
                     ]
                 }
             ];
-            delete query.brand;
             delete query.dealerCode;
         }
 
