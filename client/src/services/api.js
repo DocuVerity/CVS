@@ -157,5 +157,8 @@ export const getFullHealth = () => api.get('/health/full');
 // System (no auth) — bootstrap connectivity
 export const getSystemStatus = () => api.get('/system/status');
 export const connectSystem = (payload) => api.post('/system/connect', payload);
+export const autoProvisionMongo = () => api.post('/system/auto-provision/mongo');
+export const autoProvisionRedis = () => api.post('/system/auto-provision/redis');
+export const configureS3 = (payload) => api.post('/system/s3/configure', payload);
 
 export default api;

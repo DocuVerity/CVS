@@ -9,6 +9,7 @@ const SetupStateSchema = new mongoose.Schema(
             adminPasswordSet: { type: Boolean, default: false },
             engineConfigured: { type: Boolean, default: false },
             awsCredentialsSet: { type: Boolean, default: false },
+            s3Configured: { type: Boolean, default: false },
             ec2FleetReady: { type: Boolean, default: false },
             retailMasterUploaded: { type: Boolean, default: false },
             rulesSeeded: { type: Boolean, default: false }

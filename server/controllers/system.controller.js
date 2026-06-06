@@ -16,6 +16,8 @@ const fs = require('fs');
 const path = require('path');
 const mongoose = require('mongoose');
 const { createClient } = require('redis');
+const { S3Client, HeadBucketCommand } = require('@aws-sdk/client-s3');
+const provisionSvc = require('../services/provision.service');
 
 const ENV_PATH = path.resolve(__dirname, '..', '.env');
 
@@ -32,13 +34,24 @@ const status = async (req, res) => {
         }
     } catch { /* not connected */ }
 
+    const s3Configured = !!(process.env.AWS_ACCESS_KEY_ID && process.env.AWS_SECRET_ACCESS_KEY && process.env.S3_BUCKET_NAME);
+    const dockerOk = await provisionSvc.dockerAvailable();
+
     res.json({
         success: true,
         data: {
             mongo: { connected: mongoOk, readyState: mongoState, uriConfigured: !!process.env.MONGO_URI },
             redis: { connected: redisOk, urlConfigured: !!process.env.REDIS_URL },
-            // True if ANYTHING is missing — UI uses this to decide whether to
-            // gate the rest of the app behind the Connection page.
+            s3: {
+                configured: s3Configured,
+                bucket: process.env.S3_BUCKET_NAME || null,
+                region: process.env.AWS_REGION || null
+            },
+            docker: { available: dockerOk },
+            // True if ANYTHING required is missing — UI uses this to decide
+            // whether to gate the rest of the app behind the Connection page.
+            // S3 is NOT in this gate (the platform boots without it; uploads
+            // just fail until configured), but the wizard surfaces it.
             needsConfiguration: !mongoOk || !process.env.MONGO_URI || !process.env.REDIS_URL
         }
     });
@@ -142,4 +155,128 @@ const connect = async (req, res) => {
     });
 };
 
-module.exports = { status, connect };
+/**
+ * Bring up MongoDB locally via Docker and persist the resulting URI.
+ * Hot-reconnects mongoose on success.
+ */
+const autoProvisionMongo = async (req, res) => {
+    try {
+        const { uri, mode } = await provisionSvc.provisionMongo();
+
+        try {
+            _writeEnvFile({ MONGO_URI: uri });
+        } catch (err) {
+            return res.status(500).json({ success: false, message: `Could not write .env: ${err.message}` });
+        }
+        process.env.MONGO_URI = uri;
+
+        try {
+            if (mongoose.connection.readyState !== 0) {
+                await mongoose.disconnect();
+            }
+            await mongoose.connect(uri);
+        } catch (err) {
+            return res.status(500).json({ success: false, message: `Mongo hot-reconnect failed: ${err.message}` });
+        }
+
+        res.json({
+            success: true,
+            data: { uri, mode, mongoReconnected: true }
+        });
+    } catch (err) {
+        res.status(400).json({ success: false, message: err.message });
+    }
+};
+
+/**
+ * Bring up Redis locally via Docker and persist the URL. Socket.io's adapter
+ * binds at boot so a restart is still required even after we provision —
+ * we report restartRequired: true so the wizard shows the right banner.
+ */
+const autoProvisionRedis = async (req, res) => {
+    try {
+        const { url, mode } = await provisionSvc.provisionRedis();
+
+        try {
+            _writeEnvFile({ REDIS_URL: url });
+        } catch (err) {
+            return res.status(500).json({ success: false, message: `Could not write .env: ${err.message}` });
+        }
+        process.env.REDIS_URL = url;
+
+        res.json({
+            success: true,
+            data: { url, mode, redisRestartRequired: true }
+        });
+    } catch (err) {
+        res.status(400).json({ success: false, message: err.message });
+    }
+};
+
+/**
+ * Validate AWS credentials by HEAD-ing the bucket, then persist them. The
+ * S3 client is constructed per-call so we don't need to restart the server
+ * — uploads pick up the new env on the next call. Returns 400 with the AWS
+ * error if validation fails (most useful: bucket not found, signature
+ * mismatch, region wrong).
+ */
+const configureS3 = async (req, res) => {
+    const { accessKeyId, secretAccessKey, region, bucket } = req.body || {};
+    if (!accessKeyId || !secretAccessKey || !bucket) {
+        return res.status(400).json({
+            success: false,
+            message: 'accessKeyId, secretAccessKey, and bucket are required.'
+        });
+    }
+    const resolvedRegion = region || process.env.AWS_REGION || 'ap-south-1';
+
+    try {
+        const client = new S3Client({
+            region: resolvedRegion,
+            credentials: { accessKeyId, secretAccessKey }
+        });
+        await client.send(new HeadBucketCommand({ Bucket: bucket }));
+    } catch (err) {
+        const msg = err?.$metadata?.httpStatusCode === 301
+            ? `Bucket exists but is in a different region. Try the correct region.`
+            : (err.message || 'S3 validation failed');
+        return res.status(400).json({ success: false, message: `S3 validation failed: ${msg}` });
+    }
+
+    try {
+        _writeEnvFile({
+            AWS_ACCESS_KEY_ID: accessKeyId,
+            AWS_SECRET_ACCESS_KEY: secretAccessKey,
+            AWS_REGION: resolvedRegion,
+            S3_BUCKET_NAME: bucket,
+            AWS_S3_BUCKET: bucket
+        });
+    } catch (err) {
+        return res.status(500).json({ success: false, message: `Could not write .env: ${err.message}` });
+    }
+    Object.assign(process.env, {
+        AWS_ACCESS_KEY_ID: accessKeyId,
+        AWS_SECRET_ACCESS_KEY: secretAccessKey,
+        AWS_REGION: resolvedRegion,
+        S3_BUCKET_NAME: bucket,
+        AWS_S3_BUCKET: bucket
+    });
+
+    try {
+        const SetupState = require('../models/SetupState');
+        const state = await SetupState.getOrCreate();
+        state.steps.s3Configured = true;
+        state.steps.awsCredentialsSet = true;
+        state.complete = Object.values(state.steps.toObject()).every(Boolean);
+        await state.save();
+    } catch (e) {
+        console.error('SetupState.s3Configured flag write failed:', e.message);
+    }
+
+    res.json({
+        success: true,
+        data: { bucket, region: resolvedRegion, configured: true }
+    });
+};
+
+module.exports = { status, connect, autoProvisionMongo, autoProvisionRedis, configureS3 };
