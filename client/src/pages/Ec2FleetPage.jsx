@@ -54,7 +54,7 @@ const Ec2FleetPage = () => {
     };
 
     const handleDecommission = async () => {
-        if (!window.confirm('Decommission the entire fleet? This destroys all EC2 instances, queues, and the IAM role.')) return;
+        if (!window.confirm('Shut down all servers? This will delete the running server instances, queues, and access role.')) return;
         try {
             setBusy(true);
             await startDecommission();
@@ -76,10 +76,10 @@ const Ec2FleetPage = () => {
             <div className="flex items-center justify-between">
                 <div>
                     <h1 className="text-2xl font-semibold text-slate-900 flex items-center gap-2">
-                        <Server size={22} /> Self-hosted Fleet
+                        <Server size={22} /> Servers (Self-hosted mode)
                     </h1>
                     <p className="text-sm text-slate-500 mt-1">
-                        Provisions and operates an EC2 fleet for the self-hosted engine. Bedrock engine doesn't need this.
+                        Creates and manages the servers used by the self-hosted AI mode. You don't need this if you're using the Bedrock AI (cloud) mode.
                     </p>
                 </div>
                 <button
@@ -124,14 +124,14 @@ const Ec2FleetPage = () => {
                         onClick={() => setShowProvision(true)}
                         className="inline-flex items-center gap-2 px-3 py-2 bg-brand-600 text-white text-sm rounded hover:bg-brand-700 disabled:bg-slate-300"
                     >
-                        <Play size={14} /> Provision fleet
+                        <Play size={14} /> Start servers
                     </button>
                     <button
                         disabled={busy || status === 'not_provisioned'}
                         onClick={handleDecommission}
                         className="inline-flex items-center gap-2 px-3 py-2 bg-white border border-rose-300 text-rose-700 text-sm rounded hover:bg-rose-50 disabled:opacity-50"
                     >
-                        <Trash2 size={14} /> Decommission
+                        <Trash2 size={14} /> Shut down servers
                     </button>
                 </div>
             </div>
@@ -152,7 +152,7 @@ const Ec2FleetPage = () => {
                         {loading ? (
                             <tr><td colSpan="4" className="px-4 py-6 text-center text-slate-500">Loading…</td></tr>
                         ) : (fleet?.instances || []).length === 0 ? (
-                            <tr><td colSpan="4" className="px-4 py-6 text-center text-slate-500">No instances. Provision the fleet to get started.</td></tr>
+                            <tr><td colSpan="4" className="px-4 py-6 text-center text-slate-500">No servers running yet. Click "Start servers" to launch them.</td></tr>
                         ) : fleet.instances.map((it) => (
                             <tr key={it.instanceId} className={it.stale ? 'bg-rose-50/40' : 'hover:bg-slate-50'}>
                                 <td className="px-4 py-2 font-mono text-xs">{it.instanceId}</td>
@@ -203,7 +203,7 @@ const Ec2FleetPage = () => {
             {showProvision && (
                 <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50">
                     <div className="bg-white p-6 rounded-lg shadow-lg w-full max-w-sm space-y-4">
-                        <h2 className="text-lg font-semibold text-slate-900">Provision fleet</h2>
+                        <h2 className="text-lg font-semibold text-slate-900">Start servers</h2>
                         <div>
                             <label className="block text-xs font-medium text-slate-700 mb-1">Fleet size</label>
                             <input type="number" min="1" max="10" value={form.fleetSize}

@@ -13,6 +13,10 @@ import AuditorsPage from './pages/AuditorsPage';
 import SetupPage from './pages/SetupPage';
 import EngineConfigPage from './pages/EngineConfigPage';
 import RulesEditorPage from './pages/RulesEditorPage';
+import RuleSchemaPage from './pages/RuleSchemaPage';
+import DocumentGuidelinesPage from './pages/DocumentGuidelinesPage';
+import VerificationRollupsPage from './pages/VerificationRollupsPage';
+import ClaimEligibilitiesPage from './pages/ClaimEligibilitiesPage';
 import Ec2FleetPage from './pages/Ec2FleetPage';
 import SystemHealthPage from './pages/SystemHealthPage';
 import UploadDataPage from './pages/UploadDataPage';
@@ -92,6 +96,10 @@ function App() {
                         <Route path="/admin/engine" element={<PrivateRoute><EngineConfigPage /></PrivateRoute>} />
                         <Route path="/admin/fleet" element={<PrivateRoute><Ec2FleetPage /></PrivateRoute>} />
                         <Route path="/admin/rules" element={<PrivateRoute><RulesEditorPage /></PrivateRoute>} />
+                        <Route path="/admin/rule-schema" element={<PrivateRoute><RuleSchemaPage /></PrivateRoute>} />
+                        <Route path="/admin/document-guidelines" element={<PrivateRoute><DocumentGuidelinesPage /></PrivateRoute>} />
+                        <Route path="/admin/verification-rollups" element={<PrivateRoute><VerificationRollupsPage /></PrivateRoute>} />
+                        <Route path="/admin/claim-eligibilities" element={<PrivateRoute><ClaimEligibilitiesPage /></PrivateRoute>} />
                         <Route path="/admin/auditors" element={<PrivateRoute><AuditorsPage /></PrivateRoute>} />
                         <Route path="/admin/dealers" element={<PrivateRoute><DealersPage /></PrivateRoute>} />
                         <Route path="/admin/upload-data" element={<PrivateRoute><UploadDataPage /></PrivateRoute>} />

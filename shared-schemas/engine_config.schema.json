@@ -31,11 +31,11 @@
       "properties": {
         "textModelId": {
           "type": "string",
-          "default": "apac.anthropic.claude-3-7-sonnet-20250219-v1:0"
+          "default": "global.anthropic.claude-opus-4-7"
         },
         "visionModelId": {
           "type": "string",
-          "default": "apac.anthropic.claude-3-7-sonnet-20250219-v1:0"
+          "default": "global.anthropic.claude-opus-4-7"
         }
       }
     },

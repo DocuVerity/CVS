@@ -40,7 +40,13 @@ app.use(cors(corsOptions));
 app.use(express.json());
 app.use(cookieParser());
 app.use(require('./middleware/requestContext.middleware').requestContext);
-app.use(morgan('dev'));
+// The client polls GET /api/system/status every 10s (see client/src/App.jsx)
+// to detect when Mongo/Redis come back after an outage and swap the Connection
+// setup page for the normal app. Useful behavior, but it drowns out real request
+// logs in dev — so we skip logging that one route while keeping everything else.
+app.use(morgan('dev', {
+    skip: (req) => req.url === '/api/system/status'
+}));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 // ── Redis clients (only created if REDIS_URL is set; otherwise the admin
@@ -52,8 +58,8 @@ const io = new Server(server, { cors: corsOptions });
 if (env.REDIS_URL) {
     pubClient = createClient({ url: env.REDIS_URL, socket: { family: 0 } });
     subClient = pubClient.duplicate();
-    pubClient.on('error', (err) => console.error('Redis Pub Client Error:', err.message));
-    subClient.on('error', (err) => console.error('Redis Sub Client Error:', err.message));
+    pubClient.on('error', (err) => console.error('Redis Pub Client Error:', err.code || err.message || err));
+    subClient.on('error', (err) => console.error('Redis Sub Client Error:', err.code || err.message || err));
     Promise.all([pubClient.connect(), subClient.connect()]).then(() => {
         io.adapter(createAdapter(pubClient, subClient));
         console.log('✅ Socket.io Redis adapter connected');
@@ -151,6 +157,10 @@ app.use('/api/setup', require('./routes/setup.routes'));
 app.use('/api/engine', require('./routes/engineConfig.routes'));
 app.use('/api/audit', require('./routes/auditPipeline.routes'));
 app.use('/api/rules', require('./routes/rules.routes'));
+app.use('/api/rule-schema', require('./routes/ruleSchema.routes'));
+app.use('/api/document-guidelines', require('./routes/documentGuidelines.routes'));
+app.use('/api/verification-rollups', require('./routes/verificationRollups.routes'));
+app.use('/api/claim-eligibilities', require('./routes/claimEligibilities.routes'));
 app.use('/api/field-definitions', require('./routes/fieldDefinition.routes'));
 app.use('/api/taxonomy', require('./routes/taxonomy.routes'));
 app.use('/api/ec2', require('./routes/ec2.routes'));

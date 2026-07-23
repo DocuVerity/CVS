@@ -9,6 +9,9 @@ POST /process
         - engine: 'bedrock' | 'selfhosted'
         - aws_access_key_id, aws_secret_access_key, aws_region (only when engine=='bedrock')
         - text_model_id, vision_model_id (optional Bedrock model IDs)
+        - guidelines_json: string (optional) — the DocumentGuidelines JSON.
+          When provided, the Bedrock prompt + output grouping are built from
+          it. Otherwise the legacy hardcoded prompt runs.
 
 Returns the JobResult shape defined in shared-schemas/job.schema.json.
 
@@ -65,6 +68,7 @@ async def process_pdf(
     aws_region: Optional[str] = Form("ap-south-1"),
     text_model_id: Optional[str] = Form(None),
     vision_model_id: Optional[str] = Form(None),
+    guidelines_json: Optional[str] = Form(None),
 ):
     if engine not in ("bedrock", "selfhosted"):
         raise HTTPException(status_code=400, detail=f"Unknown engine: {engine}")
@@ -101,11 +105,21 @@ async def process_pdf(
 
         from engines.bedrock.pdf_processor import process_pdf as bedrock_process_pdf
 
+        guidelines = None
+        if guidelines_json:
+            import json as _json
+            try:
+                guidelines = _json.loads(guidelines_json)
+            except Exception as e:
+                print(f"[main] Failed to parse guidelines_json: {e}")
+                guidelines = None
+
         metadata = {"chassis_number": chassis}
         result = bedrock_process_pdf(
             pdf_path=tmp_path,
             metadata=metadata,
             lot_type=lot_type,
+            guidelines=guidelines,
         )
 
         # The legacy bedrock pipeline updates Mongo directly. For v1 we re-emit
@@ -125,27 +139,27 @@ async def process_pdf(
                 "errors": ["bedrock pipeline returned no result"],
             }
 
-        # Translate the legacy shape into the JobResult contract.
-        vehicle_docs = result.get("vehicle_documents", {}) or {}
-        kyc_docs = result.get("kyc_documents", {}) or {}
-        exchange_docs = result.get("exchange_loyalty_documents", {}) or {}
-        corporate_docs = result.get("corporate_documents", {}) or {}
+        # Translate the standardized output into the JobResult contract.
+        # `result` is now keyed by category (whatever the admin defined) plus
+        # a "summary" section. Flatten every non-summary category into a single
+        # documents{} map and pull VIN / customer_name from any doc that has them.
         summary = result.get("summary", {}) or {}
 
-        documents = {
-            **{k: v for k, v in vehicle_docs.items()},
-            **{k: v for k, v in kyc_docs.items()},
-            **{k: v for k, v in exchange_docs.items()},
-            **{k: v for k, v in corporate_docs.items()},
-        }
+        documents = {}
+        for cat_key, cat_val in result.items():
+            if cat_key == "summary":
+                continue
+            if isinstance(cat_val, dict):
+                for doc_key, doc_val in cat_val.items():
+                    if isinstance(doc_val, dict):
+                        documents[doc_key] = doc_val
 
         extracted_fields = {}
-        for key in ("dan", "tax_invoice", "cddn", "cedn"):
-            doc = vehicle_docs.get(key) or {}
+        for doc_key, doc in documents.items():
             if doc.get("vin_extracted"):
-                extracted_fields[f"{key}_vin"] = doc.get("vin_extracted")
+                extracted_fields[f"{doc_key}_vin"] = doc.get("vin_extracted")
             if doc.get("customer_name_extracted"):
-                extracted_fields[f"{key}_customer_name"] = doc.get("customer_name_extracted")
+                extracted_fields[f"{doc_key}_customer_name"] = doc.get("customer_name_extracted")
 
         return {
             "chassisNumber": chassis,

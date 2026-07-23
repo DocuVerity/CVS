@@ -1,0 +1,437 @@
+================================================================================
+CVS — CLAIM VERIFICATION SYSTEM: STARTUP & SHUTDOWN COMMANDS
+================================================================================
+
+Repo root: c:\Users\sarat\Desktop\CVS-main\CVS-main
+Shell:     PowerShell (Windows)
+
+
+LEGEND
+──────
+  Regular text          = instructions and explanations (read this).
+  │ $ some command      = a command to RUN. Copy the part after the '$'.
+  → some output         = the EXPECTED output. If you don't see this, stop and
+                          debug before continuing.
+  ⓘ NOTE                = a heads-up, tip, or context you should know.
+  ⚠ WARNING             = something that will break the app if ignored.
+
+
+================================================================================
+STARTUP — every time you sit down to work
+================================================================================
+
+Startup order matters:
+    Redis (Docker)  ->  MongoDB  ->  Python service  ->  Node server
+                    ->  Node worker  ->  React client
+
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 1 — Start Redis (Docker Desktop, native Windows port :6379)
+────────────────────────────────────────────────────────────────────────────────
+
+Redis now runs as a Docker container natively on Windows (NOT inside WSL).
+
+ⓘ WHY DOCKER, NOT WSL:
+  Redis previously ran inside WSL Ubuntu, but WSL2's Windows->WSL localhost
+  port forwarding was unreliable on this machine — Node kept hitting
+  ECONNREFUSED on 127.0.0.1:6379 even though redis-cli inside WSL worked.
+  Even after rebinding to 0.0.0.0 and enabling WSL2 mirrored networking,
+  Windows couldn't hold a real TCP connection to the WSL Redis. Docker
+  Desktop binds the container directly to Windows' 127.0.0.1:6379 with no
+  forwarding layer — stable, and Node connects instantly.
+
+
+▸ FIRST-TIME SETUP (skip if 'docker ps -a' already lists a container named 'redis'):
+
+    │ $ docker run -d --name redis -p 6379:6379 --restart unless-stopped redis:7-alpine
+
+  The container has --restart unless-stopped, so it will auto-start whenever
+  Docker Desktop is running.
+
+
+▸ EVERY-TIME STARTUP:
+
+  1. Make sure Docker Desktop is running (whale icon in system tray).
+     It's set to start with Windows by default.
+
+  2. Verify the Redis container is up:
+
+    │ $ docker ps
+
+    → You should see a row for 'redis:7-alpine' with a PORTS column that
+      includes '0.0.0.0:6379->6379/tcp'.
+
+  3. If the container's STATUS shows "Exited", start it:
+
+    │ $ docker start redis
+
+  4. Confirm Redis actually responds:
+
+    │ $ docker exec -it redis redis-cli ping
+    → PONG
+
+⚠ WARNING: If Redis isn't up, the Node server will log "Redis Pub Client
+  Error: ECONNREFUSED" repeatedly, Socket.io real-time updates won't work
+  across multiple server instances, and rate limiting falls back to
+  in-memory mode.
+
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 2 — Start MongoDB (Windows-native service)
+────────────────────────────────────────────────────────────────────────────────
+
+Check if the MongoDB Windows service is already running (services.msc →
+MongoDB Server). If it's set to Automatic, it's already up. Otherwise:
+
+    │ $ net start MongoDB
+
+Verify with:
+
+    │ $ mongosh "mongodb://localhost:27017" --quiet --eval "db.runCommand({ping:1})"
+    → { ok: 1 }
+
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 3 — Terminal 1: Python extraction service (port 5500)
+────────────────────────────────────────────────────────────────────────────────
+
+Open a new PowerShell terminal:
+
+    │ $ cd c:\Users\sarat\Desktop\CVS-main\CVS-main\python-service
+    │ $ .\.venv\Scripts\Activate.ps1
+    │ $ uvicorn main:app --host 0.0.0.0 --port 5500 --reload
+
+Leave this terminal open. You'll see FastAPI/uvicorn boot logs.
+
+ⓘ NOTE: You can skip this terminal if you're not touching PDF/AI extraction
+  features today. The rest of the app will still work.
+
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 4 — Terminal 2: Node/Express API server (port 5000)
+────────────────────────────────────────────────────────────────────────────────
+
+Open a new PowerShell terminal:
+
+    │ $ cd c:\Users\sarat\Desktop\CVS-main\CVS-main\server
+    │ $ npm run dev
+
+Look for these lines in the output to confirm a healthy boot:
+
+    → MongoDB Connected: localhost
+    → ✅ Socket.io Redis adapter connected
+    → 🚀 Server running on port 5000 [development]
+
+⚠ WARNING: If you see "Redis Pub Client Error: ECONNREFUSED" spamming the
+  log, Redis isn't reachable — go back to Step 1.
+
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 5 — Terminal 3: BullMQ worker (Redis-backed background job runner)
+────────────────────────────────────────────────────────────────────────────────
+
+Open a new PowerShell terminal:
+
+    │ $ cd c:\Users\sarat\Desktop\CVS-main\CVS-main\server
+    │ $ node worker.js
+
+Look for:
+
+    → ✅ Worker: MongoDB connected
+
+ⓘ WHAT THE WORKER DOES:
+  Processes Excel bulk imports, RTO/Sales deadline recalculations, and
+  email batch notifications. Without it, uploads and any queued work will
+  silently hang with no error message.
+
+ⓘ NOTE: You can skip this terminal only if you're doing UI-only work that
+  doesn't hit any queued flows.
+
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 6 — Terminal 4: React/Vite client (port 5173)
+────────────────────────────────────────────────────────────────────────────────
+
+Open a new PowerShell terminal:
+
+    │ $ cd c:\Users\sarat\Desktop\CVS-main\CVS-main\client
+    │ $ npm run dev
+
+Then open in your browser:
+
+    → http://localhost:5173
+
+
+────────────────────────────────────────────────────────────────────────────────
+LOGIN CREDENTIALS
+────────────────────────────────────────────────────────────────────────────────
+
+    Username:  admin
+    Password:  admin123
+
+
+================================================================================
+SHUTDOWN — when you're done for the day
+================================================================================
+
+Shutdown order (reverse of startup):
+    Client  ->  Worker  ->  Node server  ->  Python service
+            ->  MongoDB (optional)  ->  Redis (optional)
+
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 1 — Stop the four app terminals
+────────────────────────────────────────────────────────────────────────────────
+
+In each of the 4 terminals (client, worker, server, python-service), press:
+
+    │ $ Ctrl + C
+
+Each will exit cleanly.
+
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 2 — Stop Redis (optional; harmless to leave running)
+────────────────────────────────────────────────────────────────────────────────
+
+    │ $ docker stop redis
+
+The container is preserved. Next startup, just run:
+
+    │ $ docker start redis
+
+
+────────────────────────────────────────────────────────────────────────────────
+STEP 3 — Stop MongoDB (optional; harmless to leave running)
+────────────────────────────────────────────────────────────────────────────────
+
+If MongoDB is running as a Windows service:
+
+    │ $ net stop MongoDB
+
+If you started it manually with `mongod`, press Ctrl + C in that terminal.
+
+
+================================================================================
+OCCASIONAL / MAINTENANCE COMMANDS
+================================================================================
+
+
+────────────────────────────────────────────────────────────────────────────────
+Reset admin password (if forgotten)
+────────────────────────────────────────────────────────────────────────────────
+
+    │ $ cd c:\Users\sarat\Desktop\CVS-main\CVS-main\server
+    │ $ $env:ADMIN_USERNAME='admin'
+    │ $ $env:ADMIN_PASSWORD='new-password-here'
+    │ $ node scripts/resetAdminPassword.js
+
+
+────────────────────────────────────────────────────────────────────────────────
+Seed a fresh admin (only if none exists in Mongo)
+────────────────────────────────────────────────────────────────────────────────
+
+    │ $ cd c:\Users\sarat\Desktop\CVS-main\CVS-main\server
+    │ $ $env:ADMIN_USERNAME='admin'
+    │ $ $env:ADMIN_PASSWORD='admin123'
+    │ $ npm run seed
+
+
+────────────────────────────────────────────────────────────────────────────────
+Run the test suite
+────────────────────────────────────────────────────────────────────────────────
+
+    │ $ cd c:\Users\sarat\Desktop\CVS-main\CVS-main\server
+    │ $ npm test
+
+
+────────────────────────────────────────────────────────────────────────────────
+Quick health checks
+────────────────────────────────────────────────────────────────────────────────
+
+Check Redis:
+
+    │ $ docker exec -it redis redis-cli ping
+    → PONG
+
+Check MongoDB:
+
+    │ $ mongosh "mongodb://localhost:27017" --quiet --eval "db.runCommand({ping:1})"
+    → { ok: 1 }
+
+Check Python service:
+
+    │ $ curl http://localhost:5500/health
+
+Check Node server (full stack health):
+
+    │ $ curl http://localhost:5000/health
+    → {"status":"ok","mongodb":"connected","redis":"connected",...}
+
+
+────────────────────────────────────────────────────────────────────────────────
+Reinstall dependencies (only if node_modules or .venv gets deleted)
+────────────────────────────────────────────────────────────────────────────────
+
+Backend:
+
+    │ $ cd c:\Users\sarat\Desktop\CVS-main\CVS-main\server
+    │ $ npm install
+
+Frontend:
+
+    │ $ cd c:\Users\sarat\Desktop\CVS-main\CVS-main\client
+    │ $ npm install
+
+Python service:
+
+    │ $ cd c:\Users\sarat\Desktop\CVS-main\CVS-main\python-service
+    │ $ python -m venv .venv
+    │ $ .\.venv\Scripts\Activate.ps1
+    │ $ pip install -r requirements.txt
+    │ $ deactivate
+
+
+================================================================================
+TROUBLESHOOTING QUICK REFERENCE
+================================================================================
+
+
+────────────────────────────────────────────────────────────────────────────────
+Symptom: "Redis Pub Client Error: ECONNREFUSED" spamming server logs
+────────────────────────────────────────────────────────────────────────────────
+
+  Cause:  Redis container isn't running (or Docker Desktop is closed).
+
+  Fix:    Launch Docker Desktop, wait for "Engine running", then:
+
+    │ $ docker start redis
+    │ $ docker exec -it redis redis-cli ping
+    → PONG
+
+
+────────────────────────────────────────────────────────────────────────────────
+Symptom: 'docker: error during connect' when running docker commands
+────────────────────────────────────────────────────────────────────────────────
+
+  Cause:  Docker Desktop isn't running.
+
+  Fix:    Launch Docker Desktop and wait for the tray icon to say
+          "Engine running", then retry the docker command.
+
+
+────────────────────────────────────────────────────────────────────────────────
+Symptom: /api/system/status polling floods the Node terminal
+────────────────────────────────────────────────────────────────────────────────
+
+  Cause:  Not a bug — the client polls it every 10s (client/src/App.jsx) to
+          detect when Mongo/Redis come back after an outage. Morgan already
+          skips logging this route (server/server.js).
+
+  Fix:    If you still see it, restart the Node server so the morgan skip
+          filter reloads. Press Ctrl+C in Terminal 2, then:
+
+    │ $ npm run dev
+
+
+────────────────────────────────────────────────────────────────────────────────
+Symptom: 404 on requests to a remote *.onrender.com URL
+────────────────────────────────────────────────────────────────────────────────
+
+  Cause:  client/.env.local is missing — the client falls back to the
+          remote URL when the local override isn't set.
+
+  Fix:    Ensure client/.env.local contains:
+
+    → VITE_API_URL=http://localhost:5000/api
+
+          Then restart the Vite dev server (Ctrl+C in Terminal 4, then
+          'npm run dev' again).
+
+
+────────────────────────────────────────────────────────────────────────────────
+Symptom: 401 "invalid signature" or "jwt expired" on API calls
+────────────────────────────────────────────────────────────────────────────────
+
+  Cause:  Stale JWT in browser localStorage.
+
+  Fix:    In the browser console at http://localhost:5173:
+
+    │ $ localStorage.clear(); location.href='/login';
+
+
+────────────────────────────────────────────────────────────────────────────────
+Symptom: MongoDB connection refused
+────────────────────────────────────────────────────────────────────────────────
+
+  Cause:  MongoDB Windows service not running.
+
+  Fix:
+
+    │ $ net start MongoDB
+
+  (Or start it via services.msc.)
+
+
+────────────────────────────────────────────────────────────────────────────────
+Symptom: "Cannot find module ..." on server start
+────────────────────────────────────────────────────────────────────────────────
+
+  Cause:  Dependencies missing.
+
+  Fix:    See "Reinstall dependencies" above.
+
+
+────────────────────────────────────────────────────────────────────────────────
+Symptom: Uploads/imports appear to hang, no processing happens
+────────────────────────────────────────────────────────────────────────────────
+
+  Cause:  BullMQ worker (Terminal 3) is not running.
+
+  Fix:
+
+    │ $ cd c:\Users\sarat\Desktop\CVS-main\CVS-main\server
+    │ $ node worker.js
+
+
+================================================================================
+PORTS AT A GLANCE
+================================================================================
+
+     5173   React client (Vite dev server)
+     5000   Node/Express API server
+     5500   Python FastAPI extraction service
+     6379   Redis (Docker container, bound to Windows 127.0.0.1)
+    27017   MongoDB
+
+
+================================================================================
+NOTES ON PAST ENVIRONMENT ISSUES (for future reference)
+================================================================================
+
+⓵  WSL Redis was abandoned in favor of Docker Desktop after Windows->WSL
+   localhost forwarding proved unreliable.
+
+   ⚠ Do NOT re-enable the WSL redis service — running two Redis instances
+     both trying to bind :6379 will conflict. If you ever need to fully
+     reset the WSL side, run:
+
+    │ $ wsl -d Ubuntu -- sudo service redis-server stop
+
+
+⓶  C:\Users\sarat\.wslconfig was created during debugging to enable WSL2
+   mirrored networking, then removed once we switched to Docker.
+
+   ⓘ If it reappears with 'networkingMode=mirrored', you can delete it —
+     it's not needed anymore.
+
+
+⓷  Redis client logging in server/server.js was expanded from err.message
+   (which was empty for ECONNREFUSED events) to err.code || err.message,
+   so future connection issues surface with a real error code instead of
+   a mysterious blank line.
+
+
+================================================================================
+END OF FILE
+================================================================================
