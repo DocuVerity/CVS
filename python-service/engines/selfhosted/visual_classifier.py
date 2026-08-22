@@ -28,7 +28,7 @@ def _client(region: Optional[str] = None):
 def _model_id() -> str:
     return os.getenv(
         "BEDROCK_VISION_MODEL_ID",
-        "apac.anthropic.claude-3-7-sonnet-20250219-v1:0",
+        "global.anthropic.claude-opus-4-7",
     )
 
 
@@ -47,7 +47,8 @@ def _invoke(prompt: str, image_path: str) -> dict:
     body = {
         "anthropic_version": "bedrock-2023-05-31",
         "max_tokens": 600,
-        "temperature": 0.0,
+        # temperature / top_p omitted — Claude Opus 4.7 rejects
+        # sampling params outside its defaults.
         "messages": [
             {
                 "role": "user",

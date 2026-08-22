@@ -20,7 +20,7 @@ class BedrockLLM:
             aws_secret_access_key=os.getenv("AWS_SECRET_ACCESS_KEY")
         )
 
-        self.model_id = "apac.anthropic.claude-3-5-sonnet-20240620-v1:0"
+        self.model_id = "global.anthropic.claude-opus-4-7"
 
     def classify_document(self, image_path, prompt):
 
@@ -33,9 +33,9 @@ class BedrockLLM:
 
             modelId=self.model_id,
 
+            # temperature / topP omitted — Claude Opus 4.7 rejects
+            # sampling params outside its defaults.
             inferenceConfig={
-                "temperature": 0.1,
-                "topP": 0.01,
                 "maxTokens": 300
             },
 
@@ -90,9 +90,9 @@ class BedrockLLM:
 
             modelId=self.model_id,
 
+            # temperature / topP omitted — Claude Opus 4.7 rejects
+            # sampling params outside its defaults.
             inferenceConfig={
-                "temperature": 0.1,
-                "topP": 0.01,
                 "maxTokens": 1000
             },
 

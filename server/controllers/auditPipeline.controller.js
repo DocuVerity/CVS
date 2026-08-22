@@ -20,6 +20,9 @@ const RTORecord = require('../models/RTORecord');
 const EngineConfig = require('../models/EngineConfig');
 const Rule = require('../models/Rule');
 const PlatformTaxonomy = require('../models/PlatformTaxonomy');
+const DocumentGuidelines = require('../models/DocumentGuidelines');
+const VerificationRollups = require('../models/VerificationRollups');
+const ClaimEligibilities = require('../models/ClaimEligibilities');
 const { decrypt } = require('../services/secretStore');
 const { evaluate } = require('../services/ruleEvaluator');
 const { resolveFamilyRelation } = require('../services/familyRelationResolver');
@@ -74,6 +77,22 @@ const uploadAndProcess = async (req, res) => {
 
         let jobResult;
         if (cfg.engine === 'bedrock') {
+            const [guidelinesDoc, rollupsDoc, claimsDoc] = await Promise.all([
+                DocumentGuidelines.getOrCreate(),
+                VerificationRollups.getOrCreate(),
+                ClaimEligibilities.getOrCreate()
+            ]);
+            const guidelinesJson = JSON.stringify({
+                categories: guidelinesDoc.categories,
+                documents: guidelinesDoc.documents,
+                _verification_rollups: {
+                    rollups: rollupsDoc.rollups
+                },
+                _claim_eligibilities: {
+                    claims: claimsDoc.claims
+                }
+            });
+
             const form = new FormData();
             form.append('pdf', req.file.buffer, { filename: req.file.originalname || `${chassis}.pdf` });
             form.append('chassis', chassis);
@@ -84,6 +103,7 @@ const uploadAndProcess = async (req, res) => {
             form.append('aws_region', region);
             if (cfg.bedrock?.textModelId) form.append('text_model_id', cfg.bedrock.textModelId);
             if (cfg.bedrock?.visionModelId) form.append('vision_model_id', cfg.bedrock.visionModelId);
+            form.append('guidelines_json', guidelinesJson);
 
             ({ data: jobResult } = await axios.post(`${PYTHON_SERVICE_URL}/process`, form, {
                 headers: form.getHeaders(),

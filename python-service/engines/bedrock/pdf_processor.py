@@ -31,8 +31,7 @@ AWS_REGION = os.getenv(
     "ap-south-1"
 )
 
-# MODEL_ID = "apac.anthropic.claude-3-5-sonnet-20240620-v1:0"
-MODEL_ID = "apac.anthropic.claude-3-7-sonnet-20250219-v1:0"
+MODEL_ID = "global.anthropic.claude-opus-4-7"
 
 bedrock_runtime = boto3.client(
     service_name="bedrock-runtime",
@@ -169,8 +168,14 @@ DOCUMENT_KEY_MAPPING = {
 # -----------------------------------
 
 def standardize_verification_output(
-    verification_result
+    verification_result,
+    guidelines=None
 ):
+    """Group Claude's flat 'documents_found' list into category-keyed sections.
+
+    When `guidelines` is provided, sections + mapping come from admin data.
+    Otherwise falls back to the hardcoded legacy layout below.
+    """
 
     documents = verification_result.get(
         "documents_found",
@@ -188,19 +193,50 @@ def standardize_verification_output(
 
     document_lookup = {}
 
+    # Choose the llmTypeName -> internal-key map: guidelines-derived if
+    # provided, otherwise the legacy hardcoded one.
+    if guidelines:
+        from engines.bedrock.prompt_builder import build_document_key_mapping
+        active_mapping = build_document_key_mapping(guidelines.get("documents") or [])
+    else:
+        active_mapping = DOCUMENT_KEY_MAPPING
+
     for doc in documents:
 
         document_type = doc.get(
             "document_type"
         )
 
-        mapped_key = DOCUMENT_KEY_MAPPING.get(
+        mapped_key = active_mapping.get(
             document_type
         )
 
         if mapped_key:
 
             document_lookup[mapped_key] = doc
+
+    # ── Guidelines-driven grouping ──────────────────────────────────────
+    if guidelines:
+        categories = guidelines.get("categories") or []
+        docs_defs = guidelines.get("documents") or []
+        # Build { category_key: [document.key in guideline order] }
+        cat_to_keys = {c.get("key"): [] for c in categories}
+        for d in sorted(docs_defs, key=lambda x: x.get("order", 100)):
+            cat = d.get("category")
+            if cat in cat_to_keys:
+                cat_to_keys[cat].append(d.get("key"))
+
+        final_extracted_json = {
+            cat.get("key"): {} for cat in categories
+        }
+        final_extracted_json["summary"] = summary
+
+        for cat_key, keys in cat_to_keys.items():
+            for k in keys:
+                if k in document_lookup:
+                    final_extracted_json[cat_key][k] = document_lookup[k]
+
+        return final_extracted_json
 
     # -----------------------------------
     # FINAL STRUCTURED JSON
@@ -1416,8 +1452,20 @@ def build_verification_status_json(
 def process_pdf(
     pdf_path,
     metadata,
-    lot_type
+    lot_type,
+    guidelines=None
 ):
+    """Process a PDF through Bedrock.
+
+    Args:
+      pdf_path:    absolute path to the PDF file on disk.
+      metadata:    dict, must contain 'chassis_number'.
+      lot_type:    'first' | 'final'.
+      guidelines:  optional DocumentGuidelines JSON. When provided, the LLM
+                   prompt is built from it and standardize_verification_output
+                   uses its categories. When None, falls back to the legacy
+                   hardcoded prompt and TARGET_DOCUMENTS.
+    """
     cleanup_service = CleanupService()
 
     try:
@@ -1427,6 +1475,12 @@ def process_pdf(
         print(f"PDF Path: {pdf_path}")
 
         print(f"Metadata: {metadata}")
+
+        if guidelines:
+            print(
+                f"Guidelines: {len(guidelines.get('documents') or [])} documents, "
+                f"{len(guidelines.get('categories') or [])} categories"
+            )
 
         # -----------------------------------
         # CONNECT MONGO
@@ -1490,8 +1544,15 @@ def process_pdf(
         # -----------------------------------
         # BUILD PROMPT
         # -----------------------------------
+        # When admin-defined guidelines are provided, use the dynamic builder
+        # so the prompt reflects the current DocumentGuidelines singleton.
+        # Otherwise fall through to the legacy hardcoded prompt below.
 
-        prompt = f"""
+        if guidelines:
+            from engines.bedrock.prompt_builder import build_prompt
+            prompt = build_prompt(customer_name, chassis_number, guidelines)
+        else:
+            prompt = f"""
 Analyze the attached PDF document.
 
 MongoDB Record:
@@ -1643,8 +1704,8 @@ Expected JSON format:
                 "bedrock-2023-05-31",
 
             "max_tokens": 4000,
-            "temperature": 0.1,
-            "top_p": 0,
+            # temperature / top_p omitted — Claude Opus 4.7 rejects
+            # sampling params outside its defaults.
 
             "messages": [
 
@@ -1794,7 +1855,8 @@ Expected JSON format:
 
         final_extracted_json = (
             standardize_verification_output(
-                verification_result
+                verification_result,
+                guidelines=guidelines
             )
         )
 
@@ -1804,6 +1866,81 @@ Expected JSON format:
                 mongo_record
             )
         )
+
+        # =========================================
+        # OVERLAY ADMIN-DEFINED VERIFICATION ROLLUPS
+        # =========================================
+        # When verification_rollups is provided (admin-configured), overlay
+        # its evaluated values on top of the legacy rollup fields. Then
+        # recompute claim_eligibility since it derives from customer + vehicle.
+        verification_rollups = None
+        if guidelines and isinstance(guidelines, dict):
+            verification_rollups = guidelines.get("_verification_rollups")
+
+        if verification_rollups:
+            try:
+                from engines.bedrock.rollup_evaluator import apply_rollups
+                overlay = apply_rollups(
+                    verification_rollups,
+                    final_extracted_json,
+                    guidelines,
+                    mongo_record,
+                )
+                for k, v in overlay.items():
+                    if k == "verification_result":
+                        # Merge remark keys into verification_result
+                        vr = verification_status_json.setdefault("verification_result", {})
+                        for rk, rv in (v or {}).items():
+                            vr[rk] = rv
+                    else:
+                        verification_status_json[k] = v
+
+                # Recompute claim_eligibility if customer + vehicle rollups exist
+                cust = verification_status_json.get("customer_verification")
+                veh = verification_status_json.get("vehicle_verification")
+                # Only override when both rollup values are present in overlay.
+                if "customer_verification" in overlay and "vehicle_verification" in overlay:
+                    cust_valid_value = None
+                    veh_valid_value = None
+                    for r in verification_rollups.get("rollups", []) or []:
+                        if r.get("key") == "customer_verification":
+                            cust_valid_value = r.get("validValue") or "valid"
+                        if r.get("key") == "vehicle_verification":
+                            veh_valid_value = r.get("validValue") or "valid"
+                    if cust_valid_value and veh_valid_value:
+                        verification_status_json["verification_result"]["claim_eligibility"] = (
+                            cust == cust_valid_value and veh == veh_valid_value
+                        )
+            except Exception as e:
+                print(f"[pdf_processor] rollup overlay failed, keeping legacy: {e}")
+
+        # =========================================
+        # OVERLAY ADMIN-DEFINED CLAIM ELIGIBILITIES
+        # =========================================
+        claim_eligibilities_cfg = None
+        if guidelines and isinstance(guidelines, dict):
+            claim_eligibilities_cfg = guidelines.get("_claim_eligibilities")
+
+        if claim_eligibilities_cfg:
+            try:
+                from engines.bedrock.eligibility_evaluator import apply_eligibilities
+                gate = bool(
+                    verification_status_json
+                    .get("verification_result", {})
+                    .get("claim_eligibility", False)
+                )
+                elig_overlay = apply_eligibilities(
+                    claim_eligibilities_cfg,
+                    final_extracted_json,
+                    guidelines,
+                    mongo_record,
+                    claim_eligibility_gate=gate,
+                )
+                vr = verification_status_json.setdefault("verification_result", {})
+                for rk, rv in (elig_overlay.get("verification_result") or {}).items():
+                    vr[rk] = rv
+            except Exception as e:
+                print(f"[pdf_processor] eligibility overlay failed, keeping legacy: {e}")
 
         # =========================================
         # UPDATE VERIFICATION FIELDS

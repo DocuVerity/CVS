@@ -141,6 +141,36 @@ export const deleteFieldDef = (id) => api.delete(`/field-definitions/${id}`);
 export const getTaxonomy = () => api.get('/taxonomy');
 export const updateTaxonomy = (patch) => api.put('/taxonomy', patch);
 
+// Rule Schema Definition (meta-schema — what a rule looks like for this brand)
+export const getRuleSchema = () => api.get('/rule-schema');
+export const updateRuleSchema = (patch) => api.put('/rule-schema', patch);
+export const resetRuleSchema = () => api.post('/rule-schema/reset');
+
+// Document Guidelines (what documents to extract, their fields and validity checks)
+export const getDocumentGuidelines = () => api.get('/document-guidelines');
+export const updateDocumentGuidelines = (patch) => api.put('/document-guidelines', patch);
+export const resetDocumentGuidelines = () => api.post('/document-guidelines/reset');
+export const getCheckLibrary = () => api.get('/document-guidelines/check-library');
+
+// Verification Checks (customer / vehicle / document verification formulas)
+export const getVerificationChecks = () => api.get('/verification-rollups');
+export const updateVerificationChecks = (patch) => api.put('/verification-rollups', patch);
+export const resetVerificationChecks = () => api.post('/verification-rollups/reset');
+export const getRollupOperatorLibrary = () => api.get('/verification-rollups/operator-library');
+// Backward-compat aliases (old imports)
+export const getVerificationRollups = getVerificationChecks;
+export const updateVerificationRollups = updateVerificationChecks;
+export const resetVerificationRollups = resetVerificationChecks;
+
+// Claim Approvals (formerly Claim Eligibilities — per-claim approval formulas)
+export const getClaimApprovals = () => api.get('/claim-eligibilities');
+export const updateClaimApprovals = (patch) => api.put('/claim-eligibilities', patch);
+export const resetClaimApprovals = () => api.post('/claim-eligibilities/reset');
+// Backward-compat aliases
+export const getClaimEligibilities = getClaimApprovals;
+export const updateClaimEligibilities = updateClaimApprovals;
+export const resetClaimEligibilities = resetClaimApprovals;
+
 // EC2 fleet
 export const getFleet = () => api.get('/ec2/fleet');
 export const listEc2Jobs = () => api.get('/ec2/jobs');

@@ -19,10 +19,14 @@ const NAV_GROUPS = [
         label: 'Configuration',
         items: [
             { path: '/admin/setup',      icon: Settings,   label: 'Setup' },
-            { path: '/admin/connection', icon: Plug,       label: 'Connection' },
-            { path: '/admin/engine',     icon: Cpu,        label: 'Engine' },
-            { path: '/admin/fleet',      icon: Server,     label: 'Fleet' },
-            { path: '/admin/rules',      icon: ListChecks, label: 'Rules' },
+            { path: '/admin/connection', icon: Plug,       label: 'Database Connection' },
+            { path: '/admin/engine',     icon: Cpu,        label: 'AI Model' },
+            { path: '/admin/fleet',      icon: Server,     label: 'Servers' },
+            { path: '/admin/rules',      icon: ListChecks, label: 'Approval Rules' },
+            { path: '/admin/rule-schema', icon: FileText,  label: 'Rule Structure' },
+            { path: '/admin/document-guidelines', icon: FileText, label: 'Documents to Check' },
+            { path: '/admin/verification-rollups', icon: FileText, label: 'Verification Checks' },
+            { path: '/admin/claim-eligibilities', icon: FileText, label: 'Claim Approvals' },
         ]
     },
     {
@@ -68,7 +72,7 @@ const NAV_GROUPS = [
     {
         label: 'Diagnostics',
         items: [
-            { path: '/admin/qa',     icon: ClipboardCheck, label: 'QA' },
+            { path: '/admin/qa',     icon: ClipboardCheck, label: 'Rule Testing' },
             { path: '/admin/health', icon: Activity,       label: 'System Health' },
         ]
     },

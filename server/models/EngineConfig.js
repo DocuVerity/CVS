@@ -23,11 +23,11 @@ const EngineConfigSchema = new mongoose.Schema(
         bedrock: {
             textModelId: {
                 type: String,
-                default: 'apac.anthropic.claude-3-7-sonnet-20250219-v1:0'
+                default: 'global.anthropic.claude-opus-4-7'
             },
             visionModelId: {
                 type: String,
-                default: 'apac.anthropic.claude-3-7-sonnet-20250219-v1:0'
+                default: 'global.anthropic.claude-opus-4-7'
             }
         },
 

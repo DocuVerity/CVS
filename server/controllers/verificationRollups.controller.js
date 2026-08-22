@@ -1,0 +1,70 @@
+const VerificationRollups = require('../models/VerificationRollups');
+
+const OPERATOR_LIBRARY = [
+    { name: 'and', label: 'AND — all sub-expressions must pass', arity: 'variadic' },
+    { name: 'or', label: 'OR — at least one sub-expression must pass', arity: 'variadic' },
+    { name: 'not', label: 'NOT — inverts one sub-expression', arity: 1 },
+    { name: 'true', label: 'Always true', arity: 0 },
+    { name: 'false', label: 'Always false', arity: 0 },
+    { name: 'document_present', label: 'Document is present in output', args: ['doc_key'] },
+    { name: 'document_valid', label: 'Document passes its own validity checks', args: ['doc_key'] },
+    { name: 'field_truthy', label: 'A specific field on a document is truthy', args: ['doc_key', 'field_key'] },
+    { name: 'field_equals', label: 'A specific field equals a value', args: ['doc_key', 'field_key', 'value'] },
+    { name: 'any_document_valid_in_category', label: 'Any document in category is valid', args: ['category_key'] },
+    { name: 'any_document_present_in_category', label: 'Any document in category is present', args: ['category_key'] },
+    { name: 'all_documents_valid', label: 'All listed documents are valid', args: ['doc_keys[]'] },
+    { name: 'all_documents_present', label: 'All listed documents are present', args: ['doc_keys[]'] },
+    { name: 'record_field_equals', label: 'Mongo record field equals value', args: ['field_key', 'value'] },
+    { name: 'record_field_truthy', label: 'Mongo record field is truthy', args: ['field_key'] }
+];
+
+const get = async (_req, res) => {
+    try {
+        const doc = await VerificationRollups.getOrCreate();
+        res.json({ success: true, data: doc });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+};
+
+const update = async (req, res) => {
+    try {
+        const doc = await VerificationRollups.getOrCreate();
+
+        if (doc.isFrozen && req.body.isFrozen !== false) {
+            return res.status(400).json({
+                success: false,
+                message: 'Verification rollups are frozen. Unfreeze first.'
+            });
+        }
+
+        const editable = ['rollups', 'isFrozen'];
+        for (const field of editable) {
+            if (req.body[field] !== undefined) doc[field] = req.body[field];
+        }
+
+        doc.updatedBy = req.user?.username || null;
+        await doc.save();
+        res.json({ success: true, data: doc });
+    } catch (err) {
+        res.status(400).json({ success: false, message: err.message });
+    }
+};
+
+const reset = async (req, res) => {
+    try {
+        await VerificationRollups.deleteOne({ singletonKey: 'verificationRollups' });
+        const doc = await VerificationRollups.getOrCreate();
+        doc.updatedBy = req.user?.username || null;
+        await doc.save();
+        res.json({ success: true, data: doc });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+};
+
+const operatorLibrary = (_req, res) => {
+    res.json({ success: true, data: { operators: OPERATOR_LIBRARY } });
+};
+
+module.exports = { get, update, reset, operatorLibrary };

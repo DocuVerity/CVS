@@ -89,6 +89,7 @@ const DealerUploadDataPage = () => {
                     <table className="w-full text-left text-sm">
                         <thead className="bg-slate-50 text-slate-500 text-xs font-bold uppercase tracking-wider">
                             <tr>
+                                <th className="p-4">Dealer Code</th>
                                 <th className="p-4">Chassis</th>
                                 <th className="p-4">Customer</th>
                                 <th className="p-4">Model</th>
@@ -99,13 +100,14 @@ const DealerUploadDataPage = () => {
                         </thead>
                         <tbody className="divide-y divide-slate-100">
                             {loading ? (
-                                <tr><td colSpan="6" className="p-8 text-center text-gray-500">Loading…</td></tr>
+                                <tr><td colSpan="7" className="p-8 text-center text-gray-500">Loading…</td></tr>
                             ) : records.length === 0 ? (
-                                <tr><td colSpan="6" className="p-8 text-center text-gray-500">
+                                <tr><td colSpan="7" className="p-8 text-center text-gray-500">
                                     {gateOpen ? 'No records assigned to your dealer code yet.' : 'No records yet — waiting for auditor.'}
                                 </td></tr>
                             ) : records.map((r) => (
                                 <tr key={r._id} className="hover:bg-slate-50/60">
+                                    <td className="p-4 font-mono text-xs">{r.dealerCode || '-'}</td>
                                     <td className="p-4 font-mono text-xs">{r.chasisNumber || '-'}</td>
                                     <td className="p-4">{r.customerName || '-'}</td>
                                     <td className="p-4">{r.model || '-'}</td>
