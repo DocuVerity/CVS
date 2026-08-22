@@ -23,12 +23,62 @@ const claimEligibilitiesSchema = new mongoose.Schema({
     updatedBy: { type: String, default: null }
 }, { timestamps: true });
 
-// Minimal brand-neutral starter. Admins define claim types (retail / loyalty /
-// custom) with their trigger conditions and eligibility formulas via
-// /admin/claim-eligibilities during onboarding.
+// Minimal brand-neutral starter. Seeds four claim types matching CVS semantics.
 const STARTER_CLAIMS = {
     singletonKey: 'claimEligibilities',
-    claims: [],
+    claims: [
+        {
+            key: 'retail',
+            label: 'Retail Claim',
+            triggerCondition: { op: 'record_field_equals', args: ['retailClaim', 'Yes'] },
+            eligibilityFormula: { op: 'and', args: [
+                { op: 'document_valid', args: ['tax_invoice'] },
+                { op: 'any_document_valid_in_category', args: ['kyc_documents'] }
+            ]},
+            approvedRemark: 'Retail claim approved',
+            ineligibleRemarks: [
+                { when: { op: 'not', args: [{ op: 'document_valid', args: ['tax_invoice'] }] }, message: 'Tax Invoice invalid or missing' }
+            ],
+            notTriggeredRemark: 'No retail claim',
+            order: 1
+        },
+        {
+            key: 'loyalty',
+            label: 'Loyalty Claim',
+            triggerCondition: { op: 'record_field_equals', args: ['loyaltyClaim', 'Yes'] },
+            eligibilityFormula: { op: 'document_valid', args: ['tax_invoice'] },
+            approvedRemark: 'Loyalty claim approved',
+            ineligibleRemarks: [
+                { when: { op: 'true', args: [] }, message: 'Loyalty requirements not met' }
+            ],
+            notTriggeredRemark: 'No loyalty claim',
+            order: 2
+        },
+        {
+            key: 'exchange',
+            label: 'Exchange Claim',
+            triggerCondition: { op: 'record_field_equals', args: ['exchangeClaim', 'Yes'] },
+            eligibilityFormula: { op: 'document_valid', args: ['tax_invoice'] },
+            approvedRemark: 'Exchange claim approved',
+            ineligibleRemarks: [
+                { when: { op: 'true', args: [] }, message: 'Exchange requirements not met' }
+            ],
+            notTriggeredRemark: 'No exchange claim',
+            order: 3
+        },
+        {
+            key: 'corporate',
+            label: 'Corporate Claim',
+            triggerCondition: { op: 'record_field_equals', args: ['corporateClaim', 'Yes'] },
+            eligibilityFormula: { op: 'document_valid', args: ['tax_invoice'] },
+            approvedRemark: 'Corporate claim approved',
+            ineligibleRemarks: [
+                { when: { op: 'true', args: [] }, message: 'Corporate requirements not met' }
+            ],
+            notTriggeredRemark: 'No corporate claim',
+            order: 4
+        }
+    ],
     isFrozen: false
 };
 

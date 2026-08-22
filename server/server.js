@@ -7,6 +7,7 @@ const env = require('./config/env');
 
 const express = require('express');
 const cors = require('cors');
+const helmet = require('helmet');
 const morgan = require('morgan');
 const path = require('path');
 const http = require('http');
@@ -29,22 +30,26 @@ const corsOptions = {
     env.CLIENT_URL,
     'http://localhost:5173',
     'http://localhost:3000',
-    /\.vercel\.app$/
+    /^https:\/\/(cvs|cvs-.*)\.vercel\.app$/
   ].filter(Boolean),
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization']
 };
 
+app.use(helmet({
+    contentSecurityPolicy: env.NODE_ENV === 'production' ? undefined : false,
+    crossOriginEmbedderPolicy: env.NODE_ENV === 'production' ? undefined : false
+}));
 app.use(cors(corsOptions));
-app.use(express.json());
+app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 app.use(require('./middleware/requestContext.middleware').requestContext);
 // The client polls GET /api/system/status every 10s (see client/src/App.jsx)
 // to detect when Mongo/Redis come back after an outage and swap the Connection
 // setup page for the normal app. Useful behavior, but it drowns out real request
 // logs in dev — so we skip logging that one route while keeping everything else.
-app.use(morgan('dev', {
+app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev', {
     skip: (req) => req.url === '/api/system/status'
 }));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
@@ -177,9 +182,6 @@ app.use('/api/sales', require('./routes/salesRecord.routes'));
 app.use('/api/rto', require('./routes/rtoRecord.routes'));
 app.use('/api/claims', require('./routes/claimsRecord.routes'));
 // ────────────────────────────────────────────────────────────────────────────
-
-// Python Service Route
-app.use("/python-service", express.static(path.join(__dirname, "python-service")));
 
 // QA routes
 app.use('/api/qa', require('./routes/qa.routes'));

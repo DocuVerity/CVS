@@ -55,9 +55,34 @@ const loginUser = async (req, res) => {
 
     try {
         const user = await User.findOne({ username });
-        if (!user || !(await user.matchPassword(password))) {
+        if (!user) {
             return res.status(401).json({ success: false, message: 'Invalid credentials.' });
         }
+
+        if (user.lockedUntil && user.lockedUntil > new Date()) {
+            const remainingMin = Math.ceil((user.lockedUntil - new Date()) / 60000);
+            return res.status(429).json({
+                success: false,
+                message: `Account locked. Try again in ${remainingMin} minute(s).`
+            });
+        }
+
+        if (!(await user.matchPassword(password))) {
+            user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
+            if (user.failedLoginAttempts >= 5) {
+                user.lockedUntil = new Date(Date.now() + 15 * 60 * 1000);
+                await user.save();
+                return res.status(429).json({
+                    success: false,
+                    message: 'Too many failed login attempts. Account locked for 15 minutes.'
+                });
+            }
+            await user.save();
+            return res.status(401).json({ success: false, message: 'Invalid credentials.' });
+        }
+
+        user.failedLoginAttempts = 0;
+        user.lockedUntil = null;
 
         const accessToken = signAccessToken(user);
         const refreshToken = signRefreshToken(user._id);
@@ -100,7 +125,13 @@ const refreshToken = async (req, res) => {
         const decoded = jwt.verify(token, env.JWT_REFRESH_SECRET);
         const user = await User.findById(decoded._id);
 
-        if (!user || user.refreshToken !== token) {
+        if (!user || !user.refreshToken) {
+            return res.status(403).json({ success: false, message: 'Refresh token is invalid or expired.' });
+        }
+
+        const bcrypt = require('bcryptjs');
+        const isValid = await bcrypt.compare(token, user.refreshToken);
+        if (!isValid) {
             return res.status(403).json({ success: false, message: 'Refresh token is invalid or expired.' });
         }
 
@@ -138,17 +169,31 @@ const logoutUser = async (req, res) => {
 
 /**
  * POST /api/auth/register
- * Creates a new user. Role and dealerCode must be set by an admin.
+ * Self-registration endpoint for first-boot dealer accounts. Always creates
+ * with role='dealer'; admin JWT required to create non-dealer roles.
  */
 const registerUser = async (req, res) => {
-    const { username, password, role, dealerCode } = req.body;
+    const { username, password, dealerCode } = req.body;
+    const requestedRole = req.body.role;
+
     try {
         const userExists = await User.findOne({ username });
         if (userExists) {
             return res.status(400).json({ success: false, message: 'User already exists.' });
         }
 
-        const user = await User.create({ username, password, role, dealerCode });
+        let finalRole = 'dealer';
+        if (requestedRole && requestedRole !== 'dealer') {
+            if (!req.user || !['admin', 'superadmin'].includes(req.user.role)) {
+                return res.status(403).json({
+                    success: false,
+                    message: 'Admin authorization required to create non-dealer accounts.'
+                });
+            }
+            finalRole = requestedRole;
+        }
+
+        const user = await User.create({ username, password, role: finalRole, dealerCode });
         const accessToken = signAccessToken(user);
 
         return res.status(201).json({

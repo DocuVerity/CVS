@@ -6,7 +6,7 @@ import traceback
 import time
 import boto3
 
-from services.infrastructure.mongo_service import (
+from engines.bedrock.infrastructure.mongo_service import (
     connect_to_mongo,
     close_mongo,
     get_sales_record_by_chassis,
@@ -14,35 +14,23 @@ from services.infrastructure.mongo_service import (
     update_claim_approval_fields
 )
 
-from services.claim_approver import (
+from engines.bedrock.claim_approver import (
     approve_claim
 )
 
-from services.cleanup_service.cleanup_service import (
+from engines.bedrock.cleanup_service.cleanup_service import (
     CleanupService
 )
 
 # -----------------------------------
 # AWS BEDROCK CONFIG
 # -----------------------------------
+# Module-level bedrock client + hardcoded MODEL_ID are intentionally NOT
+# defined here. Both are built inside process_pdf() using per-request
+# credentials so concurrent workers cannot leak creds via os.environ and
+# so we do not pin to the first request's creds for the process lifetime.
 
-AWS_REGION = os.getenv(
-    "AWS_REGION",
-    "ap-south-1"
-)
-
-MODEL_ID = "global.anthropic.claude-opus-4-7"
-
-bedrock_runtime = boto3.client(
-    service_name="bedrock-runtime",
-    region_name=AWS_REGION,
-    aws_access_key_id=os.getenv(
-        "AWS_ACCESS_KEY_ID"
-    ),
-    aws_secret_access_key=os.getenv(
-        "AWS_SECRET_ACCESS_KEY"
-    )
-)
+DEFAULT_TEXT_MODEL_ID = "global.anthropic.claude-opus-4-7"
 
 # -----------------------------------
 # TARGET DOCUMENT TYPES
@@ -1453,7 +1441,12 @@ def process_pdf(
     pdf_path,
     metadata,
     lot_type,
-    guidelines=None
+    guidelines=None,
+    bedrock_client=None,
+    aws_access_key_id=None,
+    aws_secret_access_key=None,
+    aws_region=None,
+    text_model_id=None,
 ):
     """Process a PDF through Bedrock.
 
@@ -1465,8 +1458,33 @@ def process_pdf(
                    prompt is built from it and standardize_verification_output
                    uses its categories. When None, falls back to the legacy
                    hardcoded prompt and TARGET_DOCUMENTS.
+      bedrock_client: an already-constructed boto3 bedrock-runtime client.
+                   If None, one is built from the aws_* args below. Callers
+                   should prefer passing an explicit client so credentials
+                   never touch os.environ.
+      aws_access_key_id / aws_secret_access_key / aws_region: fallback creds
+                   used only when bedrock_client is None.
+      text_model_id: Bedrock model ID for the text/document call. Defaults
+                   to DEFAULT_TEXT_MODEL_ID. Read from arg (never env) so
+                   concurrent workers cannot race on os.environ.
     """
     cleanup_service = CleanupService()
+
+    # Build a per-request Bedrock client if the caller did not pass one.
+    if bedrock_client is None:
+        if not aws_access_key_id or not aws_secret_access_key:
+            raise Exception(
+                "process_pdf requires either bedrock_client or "
+                "aws_access_key_id + aws_secret_access_key."
+            )
+        bedrock_client = boto3.client(
+            service_name="bedrock-runtime",
+            region_name=aws_region or "ap-south-1",
+            aws_access_key_id=aws_access_key_id,
+            aws_secret_access_key=aws_secret_access_key,
+        )
+
+    active_model_id = text_model_id or DEFAULT_TEXT_MODEL_ID
 
     try:
 
@@ -1743,15 +1761,6 @@ Expected JSON format:
             "\nSending PDF to Claude..."
         )
 
-        # response = (
-        #     bedrock_runtime.invoke_model(
-        #         modelId=MODEL_ID,
-        #         body=json.dumps(
-        #             request_body
-        #         )
-        #     )
-        # )
-
         max_retries = 3
 
         response = None
@@ -1766,8 +1775,8 @@ Expected JSON format:
                 )
 
                 response = (
-                    bedrock_runtime.invoke_model(
-                        modelId=MODEL_ID,
+                    bedrock_client.invoke_model(
+                        modelId=active_model_id,
                         body=json.dumps(
                             request_body
                         )
@@ -1860,12 +1869,44 @@ Expected JSON format:
             )
         )
 
-        verification_status_json = (
-            build_verification_status_json(
-                final_extracted_json,
-                mongo_record
+        # -----------------------------------
+        # VERIFICATION STATUS
+        # -----------------------------------
+        # When admin-defined guidelines are supplied, the legacy
+        # build_verification_status_json() is intentionally NOT run: it reads
+        # hardcoded category keys (vehicle_documents / kyc_documents / ...)
+        # that do not match the seeded guidelines and would emit spurious
+        # "invalid" / "inconsistent" verdicts. Instead we seed an empty shell
+        # and let apply_rollups / apply_eligibilities populate the real
+        # values from the admin config.
+        # When guidelines is None (legacy caller) we keep the old path as a
+        # fallback so this file can still be run standalone.
+        if guidelines:
+            verification_status_json = {
+                "customer_verification": "unknown",
+                "vehicle_verification": "unknown",
+                "document_verification": "unknown",
+                "verification_result": {
+                    "customer_verification_result": "",
+                    "vehicle_verification_result": "",
+                    "document_verification_result": "",
+                    "exchange_eligibility": False,
+                    "loyalty_eligibility": False,
+                    "corporate_eligibility": False,
+                    "claim_eligibility": False,
+                    "retail_claim_remark": "",
+                    "exchange_claim_remark": "",
+                    "loyalty_claim_remark": "",
+                    "corporate_claim_remark": "",
+                },
+            }
+        else:
+            verification_status_json = (
+                build_verification_status_json(
+                    final_extracted_json,
+                    mongo_record
+                )
             )
-        )
 
         # =========================================
         # OVERLAY ADMIN-DEFINED VERIFICATION ROLLUPS

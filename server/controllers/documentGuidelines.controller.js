@@ -27,6 +27,71 @@ const get = async (_req, res) => {
     }
 };
 
+const validateDocumentGuidelines = (data) => {
+    const errors = [];
+    const maxDocs = 200;
+    const maxFieldsPerDoc = 50;
+    const maxStringLen = 200;
+    const dangerousPattern = /ignore|system:|assistant:|<\||\/>/i;
+    const allowedChars = /^[a-zA-Z0-9 _\-.,:()\/]*$/;
+
+    if (!data.documents || !Array.isArray(data.documents)) {
+        errors.push('documents must be an array');
+        return errors;
+    }
+    if (data.documents.length > maxDocs) {
+        errors.push(`Maximum ${maxDocs} documents allowed`);
+    }
+
+    const docKeys = new Set();
+    data.documents.forEach((doc, idx) => {
+        if (!doc.key) {
+            errors.push(`Document at index ${idx} missing key`);
+        } else {
+            if (docKeys.has(doc.key)) {
+                errors.push(`Duplicate document key: ${doc.key}`);
+            }
+            docKeys.add(doc.key);
+        }
+
+        ['label', 'llmTypeName'].forEach(field => {
+            const val = doc[field];
+            if (val && (typeof val !== 'string' || val.length > maxStringLen)) {
+                errors.push(`Document ${doc.key || idx}: ${field} too long`);
+            }
+            if (val && (!allowedChars.test(val) || dangerousPattern.test(val))) {
+                errors.push(`Document ${doc.key || idx}: ${field} contains forbidden characters`);
+            }
+        });
+
+        if (doc.keywords && Array.isArray(doc.keywords)) {
+            doc.keywords.forEach((kw, kwIdx) => {
+                if (typeof kw !== 'string' || kw.length > maxStringLen || !allowedChars.test(kw) || dangerousPattern.test(kw)) {
+                    errors.push(`Document ${doc.key || idx}: keyword ${kwIdx} invalid`);
+                }
+            });
+        }
+
+        if (doc.fields && Array.isArray(doc.fields)) {
+            if (doc.fields.length > maxFieldsPerDoc) {
+                errors.push(`Document ${doc.key || idx}: max ${maxFieldsPerDoc} fields allowed`);
+            }
+            const fieldKeys = new Set();
+            doc.fields.forEach((field, fIdx) => {
+                if (!field.key) {
+                    errors.push(`Document ${doc.key || idx}, field ${fIdx}: missing key`);
+                } else if (fieldKeys.has(field.key)) {
+                    errors.push(`Document ${doc.key || idx}: duplicate field key ${field.key}`);
+                } else {
+                    fieldKeys.add(field.key);
+                }
+            });
+        }
+    });
+
+    return errors;
+};
+
 const update = async (req, res) => {
     try {
         const doc = await DocumentGuidelines.getOrCreate();
@@ -36,6 +101,17 @@ const update = async (req, res) => {
                 success: false,
                 message: 'Document guidelines are frozen. Unfreeze first.'
             });
+        }
+
+        if (req.body.documents) {
+            const errors = validateDocumentGuidelines(req.body);
+            if (errors.length > 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Validation failed',
+                    errors
+                });
+            }
         }
 
         const editable = ['categories', 'documents', 'isFrozen'];

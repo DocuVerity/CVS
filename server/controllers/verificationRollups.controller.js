@@ -27,6 +27,50 @@ const get = async (_req, res) => {
     }
 };
 
+const VALID_OPERATORS = new Set([
+    'and', 'or', 'not', 'true', 'false',
+    'document_present', 'document_valid', 'field_truthy', 'field_equals',
+    'any_document_valid_in_category', 'any_document_present_in_category',
+    'all_documents_valid', 'all_documents_present',
+    'record_field_equals', 'record_field_truthy'
+]);
+
+const validateRollups = (data) => {
+    const errors = [];
+    const maxRollups = 100;
+
+    if (!data.rollups || !Array.isArray(data.rollups)) {
+        errors.push('rollups must be an array');
+        return errors;
+    }
+    if (data.rollups.length > maxRollups) {
+        errors.push(`Maximum ${maxRollups} rollups allowed`);
+    }
+
+    const keys = new Set();
+    data.rollups.forEach((rollup, idx) => {
+        if (!rollup.key) {
+            errors.push(`Rollup at index ${idx} missing key`);
+        } else if (keys.has(rollup.key)) {
+            errors.push(`Duplicate rollup key: ${rollup.key}`);
+        } else {
+            keys.add(rollup.key);
+        }
+
+        const checkExpression = (expr, path) => {
+            if (!expr || typeof expr !== 'object') return;
+            if (expr.op && !VALID_OPERATORS.has(expr.op)) {
+                errors.push(`${path}: invalid operator ${expr.op}`);
+            }
+        };
+
+        if (rollup.validIf) checkExpression(rollup.validIf, `Rollup ${rollup.key || idx} validIf`);
+        if (rollup.fallbackTo) checkExpression(rollup.fallbackTo, `Rollup ${rollup.key || idx} fallbackTo`);
+    });
+
+    return errors;
+};
+
 const update = async (req, res) => {
     try {
         const doc = await VerificationRollups.getOrCreate();
@@ -36,6 +80,17 @@ const update = async (req, res) => {
                 success: false,
                 message: 'Verification rollups are frozen. Unfreeze first.'
             });
+        }
+
+        if (req.body.rollups) {
+            const errors = validateRollups(req.body);
+            if (errors.length > 0) {
+                return res.status(400).json({
+                    success: false,
+                    message: 'Validation failed',
+                    errors
+                });
+            }
         }
 
         const editable = ['rollups', 'isFrozen'];

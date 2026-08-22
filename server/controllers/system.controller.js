@@ -18,6 +18,7 @@ const mongoose = require('mongoose');
 const { createClient } = require('redis');
 const { S3Client, HeadBucketCommand } = require('@aws-sdk/client-s3');
 const provisionSvc = require('../services/provision.service');
+const runtimeConfig = require('../config/runtime');
 
 const ENV_PATH = path.resolve(__dirname, '..', '.env');
 
@@ -74,6 +75,13 @@ async function _testRedis(url) {
 }
 
 function _writeEnvFile(updates) {
+    for (const [k, v] of Object.entries(updates)) {
+        if (typeof v !== 'string') continue;
+        if (v.includes('\n') || v.includes('\r') || v.includes('`') || v.includes('$(') || v.includes('${')) {
+            throw new Error(`Env value for ${k} contains forbidden characters (newline, backtick, or shell substitution)`);
+        }
+    }
+
     let lines = [];
     if (fs.existsSync(ENV_PATH)) {
         lines = fs.readFileSync(ENV_PATH, 'utf8').split(/\r?\n/);
@@ -85,17 +93,30 @@ function _writeEnvFile(updates) {
         const key = m[1];
         if (key in updates) {
             seen.add(key);
-            return `${key}=${updates[key]}`;
+            return `${key}="${updates[key]}"`;
         }
         return line;
     });
     for (const [k, v] of Object.entries(updates)) {
-        if (!seen.has(k)) next.push(`${k}=${v}`);
+        if (!seen.has(k)) next.push(`${k}="${v}"`);
     }
     fs.writeFileSync(ENV_PATH, next.filter((l, i) => l !== '' || i === next.length - 1).join('\n'));
 }
 
 const connect = async (req, res) => {
+    const SetupState = require('../models/SetupState');
+    try {
+        const setupState = await SetupState.getOrCreate();
+        if (setupState.complete) {
+            return res.status(403).json({
+                success: false,
+                message: 'Setup is already complete. Bootstrap endpoints are disabled.'
+            });
+        }
+    } catch (err) {
+        // Mongo not available yet — allow bootstrap
+    }
+
     const { mongoUri, redisUrl } = req.body || {};
     if (!mongoUri && !redisUrl) {
         return res.status(400).json({ success: false, message: 'mongoUri or redisUrl is required.' });
@@ -124,8 +145,7 @@ const connect = async (req, res) => {
         return res.status(500).json({ success: false, message: `Could not write .env: ${err.message}` });
     }
 
-    // Update the live process so subsequent module loads see the new values.
-    Object.assign(process.env, updates);
+    runtimeConfig.set(updates);
 
     // Hot-reconnect Mongo: mongoose handles disconnect+reconnect cleanly.
     if (mongoUri) {
@@ -160,6 +180,19 @@ const connect = async (req, res) => {
  * Hot-reconnects mongoose on success.
  */
 const autoProvisionMongo = async (req, res) => {
+    const SetupState = require('../models/SetupState');
+    try {
+        const setupState = await SetupState.getOrCreate();
+        if (setupState.complete) {
+            return res.status(403).json({
+                success: false,
+                message: 'Setup is already complete. Bootstrap endpoints are disabled.'
+            });
+        }
+    } catch (err) {
+        // Mongo not available yet — allow bootstrap
+    }
+
     try {
         const { uri, mode } = await provisionSvc.provisionMongo();
 
@@ -168,7 +201,7 @@ const autoProvisionMongo = async (req, res) => {
         } catch (err) {
             return res.status(500).json({ success: false, message: `Could not write .env: ${err.message}` });
         }
-        process.env.MONGO_URI = uri;
+        runtimeConfig.set({ MONGO_URI: uri });
 
         try {
             if (mongoose.connection.readyState !== 0) {
@@ -194,6 +227,19 @@ const autoProvisionMongo = async (req, res) => {
  * we report restartRequired: true so the wizard shows the right banner.
  */
 const autoProvisionRedis = async (req, res) => {
+    const SetupState = require('../models/SetupState');
+    try {
+        const setupState = await SetupState.getOrCreate();
+        if (setupState.complete) {
+            return res.status(403).json({
+                success: false,
+                message: 'Setup is already complete. Bootstrap endpoints are disabled.'
+            });
+        }
+    } catch (err) {
+        // Mongo not available yet — allow bootstrap
+    }
+
     try {
         const { url, mode } = await provisionSvc.provisionRedis();
 
@@ -202,7 +248,7 @@ const autoProvisionRedis = async (req, res) => {
         } catch (err) {
             return res.status(500).json({ success: false, message: `Could not write .env: ${err.message}` });
         }
-        process.env.REDIS_URL = url;
+        runtimeConfig.set({ REDIS_URL: url });
 
         res.json({
             success: true,
@@ -254,7 +300,7 @@ const configureS3 = async (req, res) => {
     } catch (err) {
         return res.status(500).json({ success: false, message: `Could not write .env: ${err.message}` });
     }
-    Object.assign(process.env, {
+    runtimeConfig.set({
         AWS_ACCESS_KEY_ID: accessKeyId,
         AWS_SECRET_ACCESS_KEY: secretAccessKey,
         AWS_REGION: resolvedRegion,

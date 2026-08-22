@@ -16,6 +16,8 @@
  * loading rules + taxonomy and persisting whatever it wants from the result.
  */
 
+const RE2 = require('re2');
+
 const COMPARATORS = {
     eq: (a, b) => a === b,
     neq: (a, b) => a !== b,
@@ -25,7 +27,14 @@ const COMPARATORS = {
     lte: (a, b) => num(a) <= num(b),
     gt: (a, b) => num(a) > num(b),
     lt: (a, b) => num(a) < num(b),
-    regex: (a, b) => new RegExp(b).test(String(a ?? '')),
+    regex: (a, b) => {
+        try {
+            return new RE2(b).test(String(a ?? ''));
+        } catch (err) {
+            console.error(`[ruleEvaluator] Invalid RE2 pattern: ${b} — ${err.message}`);
+            return false;
+        }
+    },
     exists: (a) => a !== undefined && a !== null && a !== '',
     between: (a, b) => Array.isArray(b) && b.length === 2 && num(a) >= num(b[0]) && num(a) <= num(b[1]),
     // family_linked: passes when the resolver-derived relationship is in the allow-list.

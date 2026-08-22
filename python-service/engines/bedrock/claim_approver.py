@@ -2,7 +2,7 @@ import re
 from datetime import datetime
 import json
 
-from services.infrastructure.mongo_service import (
+from engines.bedrock.infrastructure.mongo_service import (
     get_tactical_rules_by_model
 )
 

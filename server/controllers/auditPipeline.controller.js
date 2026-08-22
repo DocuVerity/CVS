@@ -105,8 +105,13 @@ const uploadAndProcess = async (req, res) => {
             if (cfg.bedrock?.visionModelId) form.append('vision_model_id', cfg.bedrock.visionModelId);
             form.append('guidelines_json', guidelinesJson);
 
+            const headers = { ...form.getHeaders() };
+            if (process.env.PYTHON_SERVICE_TOKEN) {
+                headers['Authorization'] = `Bearer ${process.env.PYTHON_SERVICE_TOKEN}`;
+            }
+
             ({ data: jobResult } = await axios.post(`${PYTHON_SERVICE_URL}/process`, form, {
-                headers: form.getHeaders(),
+                headers,
                 maxContentLength: Infinity,
                 maxBodyLength: Infinity,
                 timeout: 5 * 60 * 1000

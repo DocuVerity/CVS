@@ -1,6 +1,6 @@
 # root/services/extraction_service/tax_invoice_extractor.py
 
-from services.infrastructure.llm import BedrockLLM
+from engines.bedrock.infrastructure.llm import BedrockLLM
 
 
 class TaxInvoiceExtractor:

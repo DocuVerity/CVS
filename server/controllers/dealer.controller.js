@@ -1,5 +1,5 @@
 const { Dealer } = require('../models');
-const xlsx = require('xlsx');
+const ExcelJS = require('exceljs');
 const fs = require('fs');
 
 const getDealers = async (req, res) => {
@@ -131,10 +131,19 @@ const importDealers = async (req, res) => {
     }
 
     try {
-        const workbook = xlsx.read(req.file.buffer, { type: 'buffer' });
-        const sheetName = workbook.SheetNames[0];
-        const sheet = workbook.Sheets[sheetName];
-        const rawData = xlsx.utils.sheet_to_json(sheet);
+        const workbook = new ExcelJS.Workbook();
+        await workbook.xlsx.load(req.file.buffer);
+        const sheet = workbook.worksheets[0];
+        const rawData = [];
+        sheet.eachRow((row, rowNum) => {
+            if (rowNum === 1) return;
+            const obj = {};
+            row.eachCell((cell, colNum) => {
+                const header = sheet.getRow(1).getCell(colNum).value;
+                if (header) obj[header] = cell.value;
+            });
+            rawData.push(obj);
+        });
 
         let successCount = 0;
         let failedCount = 0;
@@ -302,19 +311,30 @@ const exportDealers = async (req, res) => {
             doc.end();
 
         } else {
-            const worksheet = xlsx.utils.json_to_sheet(dealers.map(d => ({
-                'Dealer Info': d.dealerName,
-                'Email': d.email,
-                'Code': d.dealerCode,
-                'Region': d.region,
-                'Status': d.status,
-                'Rating': d.performance?.rating || 0
-            })));
+            const workbook = new ExcelJS.Workbook();
+            const worksheet = workbook.addWorksheet('Dealers');
 
-            const workbook = xlsx.utils.book_new();
-            xlsx.utils.book_append_sheet(workbook, worksheet, 'Dealers');
+            worksheet.columns = [
+                { header: 'Dealer Info', key: 'dealerName', width: 25 },
+                { header: 'Email', key: 'email', width: 25 },
+                { header: 'Code', key: 'dealerCode', width: 15 },
+                { header: 'Region', key: 'region', width: 15 },
+                { header: 'Status', key: 'status', width: 15 },
+                { header: 'Rating', key: 'rating', width: 10 }
+            ];
 
-            const buffer = xlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+            dealers.forEach(d => {
+                worksheet.addRow({
+                    dealerName: d.dealerName,
+                    email: d.email,
+                    dealerCode: d.dealerCode,
+                    region: d.region,
+                    status: d.status,
+                    rating: d.performance?.rating || 0
+                });
+            });
+
+            const buffer = await workbook.xlsx.writeBuffer();
 
             res.setHeader('Content-Disposition', 'attachment; filename="dealers_export.xlsx"');
             res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

@@ -1,6 +1,6 @@
 # root/services/extraction_service/cddn_extractor.py
 
-from services.infrastructure.llm import BedrockLLM
+from engines.bedrock.infrastructure.llm import BedrockLLM
 
 
 class CDDNExtractor:

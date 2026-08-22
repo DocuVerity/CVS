@@ -26,9 +26,16 @@ apt-get install -y --no-install-recommends \
     awscli \
     ca-certificates
 
+# Dedicated non-root user for the worker process. Nothing else runs as this
+# user so any exploit of the Python worker is confined to /opt/claim-worker.
+if ! id cvs-worker >/dev/null 2>&1; then
+    useradd --system --home /opt/claim-worker --shell /usr/sbin/nologin cvs-worker
+fi
+
 # Worker virtualenv (empty until SSM pushes the bundle).
 python3.11 -m venv /opt/claim-worker/venv
 mkdir -p /opt/claim-worker/code
+chown -R cvs-worker:cvs-worker /opt/claim-worker
 
 # systemd unit. The worker bundle (SSM) is responsible for `pip install -r requirements.txt`.
 cat >/etc/systemd/system/claim-worker.service <<'SERVICE'
@@ -43,7 +50,13 @@ WorkingDirectory=/opt/claim-worker/code
 ExecStart=/opt/claim-worker/venv/bin/python /opt/claim-worker/code/sqs_worker.py
 Restart=always
 RestartSec=5
-User=root
+User=cvs-worker
+Group=cvs-worker
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/opt/claim-worker
 
 [Install]
 WantedBy=multi-user.target

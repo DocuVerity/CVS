@@ -25,20 +25,64 @@ import tempfile
 import traceback
 from typing import Optional
 
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import (
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    UploadFile,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 app = FastAPI(title="Claim Platform Python Service", version="0.1.0")
+# CORS: locked to the Node service origin. Credentials are passed as form
+# fields (not cookies) so allow_credentials stays False.
+_NODE_ORIGIN = os.getenv("NODE_SERVICE_ORIGIN", "http://localhost:5000")
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=[_NODE_ORIGIN],
     allow_credentials=False,
     allow_methods=["GET", "POST"],
-    allow_headers=["*"],
+    allow_headers=["Authorization", "Content-Type"],
 )
+
+
+def _require_service_token(
+    authorization: Optional[str] = Header(default=None),
+) -> None:
+    """Validate the Node -> Python shared-secret bearer token.
+
+    Node sets PYTHON_SERVICE_TOKEN on its outbound axios call as
+    `Authorization: Bearer <token>`. We compare with the token this process
+    was started with. Missing on the server side = deny all (fail closed) so
+    a misconfigured deploy does not accidentally accept unauthenticated
+    traffic.
+    """
+    expected = os.getenv("PYTHON_SERVICE_TOKEN")
+    if not expected:
+        raise HTTPException(
+            status_code=503,
+            detail="PYTHON_SERVICE_TOKEN not configured on the Python service.",
+        )
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(
+            status_code=401,
+            detail="Missing bearer token.",
+        )
+    presented = authorization.split(" ", 1)[1].strip()
+    # constant-time compare — small dependency-free version
+    if len(presented) != len(expected):
+        raise HTTPException(status_code=401, detail="Invalid bearer token.")
+    diff = 0
+    for a, b in zip(presented, expected):
+        diff |= ord(a) ^ ord(b)
+    if diff != 0:
+        raise HTTPException(status_code=401, detail="Invalid bearer token.")
 
 
 class HealthResponse(BaseModel):
@@ -57,7 +101,7 @@ def health() -> HealthResponse:
     return HealthResponse(status="ok", engines_available=available)
 
 
-@app.post("/process")
+@app.post("/process", dependencies=[Depends(_require_service_token)])
 async def process_pdf(
     pdf: UploadFile = File(...),
     chassis: str = Form(...),
@@ -95,15 +139,19 @@ async def process_pdf(
         with open(tmp_path, "wb") as fh:
             fh.write(await pdf.read())
 
-        os.environ["AWS_ACCESS_KEY_ID"] = aws_access_key_id
-        os.environ["AWS_SECRET_ACCESS_KEY"] = aws_secret_access_key
-        os.environ["AWS_REGION"] = aws_region or "ap-south-1"
-        if text_model_id:
-            os.environ["BEDROCK_TEXT_MODEL_ID"] = text_model_id
-        if vision_model_id:
-            os.environ["BEDROCK_VISION_MODEL_ID"] = vision_model_id
+        # NOTE: we deliberately do NOT write to os.environ. Concurrent
+        # workers would race on shared process env; instead the creds and
+        # model IDs are threaded straight into process_pdf.
 
+        import boto3  # local import so health check works without boto3 present
         from engines.bedrock.pdf_processor import process_pdf as bedrock_process_pdf
+
+        bedrock_client = boto3.client(
+            service_name="bedrock-runtime",
+            region_name=aws_region or "ap-south-1",
+            aws_access_key_id=aws_access_key_id,
+            aws_secret_access_key=aws_secret_access_key,
+        )
 
         guidelines = None
         if guidelines_json:
@@ -120,6 +168,8 @@ async def process_pdf(
             metadata=metadata,
             lot_type=lot_type,
             guidelines=guidelines,
+            bedrock_client=bedrock_client,
+            text_model_id=text_model_id,
         )
 
         # The legacy bedrock pipeline updates Mongo directly. For v1 we re-emit
@@ -201,4 +251,7 @@ async def process_pdf(
 if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PYTHON_SERVICE_PORT", "5500"))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    # Default to loopback. Change PYTHON_SERVICE_BIND_HOST=0.0.0.0 explicitly
+    # when running behind a reverse proxy or in a network-isolated container.
+    bind_host = os.getenv("PYTHON_SERVICE_BIND_HOST", "127.0.0.1")
+    uvicorn.run(app, host=bind_host, port=port)

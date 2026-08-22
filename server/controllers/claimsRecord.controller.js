@@ -1,4 +1,4 @@
-const xlsx = require('xlsx');
+const ExcelJS = require('exceljs');
 const { ClaimsRecord } = require('../models');
 const { updateRecordStatus, calculateSubmissionDeadline } = require('../services/claimsAutomation.service');
 
@@ -207,20 +207,31 @@ const importClaimsRecords = async (req, res) => {
     if (!brand) return res.status(400).json({ success: false, message: 'Brand context is missing' });
 
     try {
-        const workbook = xlsx.read(req.file.buffer, { type: 'buffer' });
-        const sheetName = workbook.SheetNames[0];
-        const sheet = workbook.Sheets[sheetName];
-        const rawData = xlsx.utils.sheet_to_json(sheet);
+        const workbook = new ExcelJS.Workbook();
+        await workbook.xlsx.load(req.file.buffer);
+        const sheet = workbook.worksheets[0];
+
+        const headers = [];
+        const firstRow = sheet.getRow(1);
+        firstRow.eachCell((cell, colNum) => {
+            headers[colNum] = (cell.value || '').toString().trim().toLowerCase();
+        });
+
+        const rawData = [];
+        sheet.eachRow((row, rowNum) => {
+            if (rowNum === 1) return;
+            const obj = {};
+            row.eachCell((cell, colNum) => {
+                if (headers[colNum]) {
+                    obj[headers[colNum]] = cell.value;
+                }
+            });
+            rawData.push(obj);
+        });
 
         console.log(`[Claims Import] Processing ${rawData.length} rows from Excel`);
 
-        const normalizedData = rawData.map(row => {
-            const newRow = {};
-            Object.keys(row).forEach(key => {
-                newRow[key.trim().toLowerCase()] = row[key];
-            });
-            return newRow;
-        });
+        const normalizedData = rawData;
 
         let successCount = 0;
         let failedCount = 0;
@@ -528,10 +539,21 @@ const exportClaimsRecords = async (req, res) => {
 
             doc.end();
         } else {
-            const worksheet = xlsx.utils.json_to_sheet(records);
-            const workbook = xlsx.utils.book_new();
-            xlsx.utils.book_append_sheet(workbook, worksheet, 'claims Data');
-            const buffer = xlsx.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+            const workbook = new ExcelJS.Workbook();
+            const worksheet = workbook.addWorksheet('claims Data');
+
+            if (records.length > 0) {
+                const firstRecord = records[0];
+                const keys = Object.keys(firstRecord);
+                worksheet.columns = keys.map(k => ({
+                    header: k,
+                    key: k,
+                    width: 20
+                }));
+                records.forEach(record => worksheet.addRow(record));
+            }
+
+            const buffer = await workbook.xlsx.writeBuffer();
 
             res.setHeader('Content-Disposition', 'attachment; filename="claims_export.xlsx"');
             res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');

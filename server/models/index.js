@@ -41,13 +41,19 @@ const userSchema = new mongoose.Schema({
         default: 'dealer'
     },
     dealerCode: { type: String },
-    refreshToken: { type: String }
+    refreshToken: { type: String },
+    failedLoginAttempts: { type: Number, default: 0 },
+    lockedUntil: { type: Date, default: null }
 }, { timestamps: true });
 
 userSchema.pre('save', async function (next) {
-    if (!this.isModified('password')) return next();
-    const salt = await bcrypt.genSalt(10);
-    this.password = await bcrypt.hash(this.password, salt);
+    if (this.isModified('password')) {
+        const salt = await bcrypt.genSalt(10);
+        this.password = await bcrypt.hash(this.password, salt);
+    }
+    if (this.isModified('refreshToken') && this.refreshToken && !this.refreshToken.startsWith('$2')) {
+        this.refreshToken = await bcrypt.hash(this.refreshToken, 10);
+    }
     next();
 });
 

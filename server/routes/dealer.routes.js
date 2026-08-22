@@ -1,6 +1,6 @@
 const express = require('express');
 const router = express.Router();
-const multer = require('multer');
+const { createUpload } = require('../middleware/upload');
 const { protect } = require('../middleware/auth.middleware');
 const {
     getDealers,
@@ -14,7 +14,7 @@ const {
     exportDealers
 } = require('../controllers/dealer.controller');
 
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = createUpload();
 
 router.use(protect);
 

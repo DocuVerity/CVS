@@ -3,53 +3,53 @@
 import os
 import traceback
 
-from services.poppler_service.poppler_module import (
+from engines.bedrock.poppler_service.poppler_module import (
     pdf_to_images_function
 )
 
-from services.extraction_service.document_classifier import (
+from engines.bedrock.extraction_service.document_classifier import (
     DocumentClassifier
 )
 
-from services.cleanup_service.cleanup_service import (
+from engines.bedrock.cleanup_service.cleanup_service import (
     CleanupService
 )
 
-from services.infrastructure.mongo_service import (
+from engines.bedrock.infrastructure.mongo_service import (
     connect_to_mongo,
     close_mongo,
     get_sales_record_by_chassis
 )
 
-from services.extraction_service.dan_extractor import (
+from engines.bedrock.extraction_service.dan_extractor import (
     DANExtractor
 )
 
-from services.extraction_service.tax_invoice_extractor import (
+from engines.bedrock.extraction_service.tax_invoice_extractor import (
     TaxInvoiceExtractor
 )
 
-from services.extraction_service.cddn_extractor import (
+from engines.bedrock.extraction_service.cddn_extractor import (
     CDDNExtractor
 )
 
-from services.extraction_service.cedn_extractor import (
+from engines.bedrock.extraction_service.cedn_extractor import (
     CEDNExtractor
 )
 
-from services.extraction_service.aadhaar_extractor import (
+from engines.bedrock.extraction_service.aadhaar_extractor import (
     AadhaarExtractor
 )
 
-from services.extraction_service.pan_extractor import (
+from engines.bedrock.extraction_service.pan_extractor import (
     PANExtractor
 )
 
-from services.extraction_service.dl_extractor import (
+from engines.bedrock.extraction_service.dl_extractor import (
     DLExtractor
 )
 
-from services.extraction_service.corporate_document_extractor import (
+from engines.bedrock.extraction_service.corporate_document_extractor import (
     CorporateDocumentExtractor
 )
 

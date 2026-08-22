@@ -30,7 +30,8 @@ const runSampleTesting = async (req, res) => {
         return res.status(400).json({ success: false, message: 'n must be a positive integer' });
     }
 
-    const tmpPath = path.join(os.tmpdir(), `qa-${Date.now()}-${req.file.originalname}`);
+    const safeFileName = path.basename(req.file.originalname || 'upload.xlsx');
+    const tmpPath = path.join(os.tmpdir(), `qa-${Date.now()}-${safeFileName}`);
     fs.writeFileSync(tmpPath, req.file.buffer);
 
     const py = fs.existsSync(VENV_PYTHON) ? VENV_PYTHON : (process.platform === 'win32' ? 'python' : 'python3');

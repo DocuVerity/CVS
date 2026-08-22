@@ -49,11 +49,11 @@ Same philosophy as the Rule Schema work: move brand-specific vocabulary out of P
 }
 ```
 
-Exposes `getOrCreate()` and `STARTER_GUIDELINES`. Starter seed populated with 4 categories + 23 documents mirroring the current `pdf_processor.py` hardcoded list:
-- Vehicle: DAN, Tax Invoice, CDDN
-- KYC: Aadhaar, PAN, DL, Passport, Voter ID
-- Exchange/Loyalty: CEDN, RC, Form 29, Form 30
-- Corporate: GSTIN, Udyam, CSD ID, Leasing PO, Lawyer, Architect, Doctor, CA, Employee ID, Payslip, Corp Identity
+Exposes `getOrCreate()` and `STARTER_GUIDELINES`. Starter seed populated with 2 categories + 6 documents:
+- Vehicle: Tax Invoice, Purchase Note
+- KYC: Aadhaar, PAN, Passport, Driving License
+
+Admin can add additional documents via `/admin/document-guidelines` during onboarding.
 
 Cross-field checks currently used for DAN / Tax Invoice / CDDN / CEDN: `any_of(dealer_stamp_present, dealer_signature_present)`.
 

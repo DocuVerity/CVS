@@ -10,23 +10,10 @@ const {
 const { protect } = require('../middleware/auth.middleware');
 const { authorizeBrand, roleGuard } = require('../middleware/authorizeBrand');
 const docAccessController = require('../controllers/documentAccess.controller');
-const multer = require('multer');
-const path = require('path');
+const { createUpload } = require('../middleware/upload');
 
-const storage = multer.diskStorage({
-    destination: (req, file, cb) => {
-        cb(null, 'uploads/');
-    },
-    filename: (req, file, cb) => {
-        const uniqueName =
-            Date.now() + '-' + Math.round(Math.random() * 1E9);
-
-        cb(null, uniqueName + path.extname(file.originalname));
-    }
-});
-
-const upload = multer({ storage });
-const uploadMemory = multer({ storage: multer.memoryStorage() });
+const upload = createUpload({ useDisk: true });
+const uploadMemory = createUpload();
 
 // All routes require authentication + brand authorization
 const auth = [protect, authorizeBrand];

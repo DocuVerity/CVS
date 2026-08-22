@@ -1,10 +1,10 @@
 const express = require('express');
 const router = express.Router();
-const multer = require('multer');
+const { createUpload } = require('../middleware/upload');
 const { protect } = require('../middleware/auth.middleware');
 const { uploadAndProcess } = require('../controllers/auditPipeline.controller');
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 50 * 1024 * 1024 } });
+const upload = createUpload({ useDisk: true });
 
 router.use(protect);
 

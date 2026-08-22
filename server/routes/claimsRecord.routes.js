@@ -10,9 +10,9 @@ const {
 const { protect } = require('../middleware/auth.middleware');
 const { authorizeBrand, roleGuard } = require('../middleware/authorizeBrand');
 const docAccessController = require('../controllers/documentAccess.controller');
-const multer = require('multer');
-const upload = multer({ dest: 'uploads/' });
-const uploadMemory = multer({ storage: multer.memoryStorage() });
+const { createUpload } = require('../middleware/upload');
+const upload = createUpload({ useDisk: true });
+const uploadMemory = createUpload();
 const auth = [protect, authorizeBrand];
 const auditorUp = [protect, authorizeBrand, roleGuard('auditor', 'admin', 'superadmin')];
 const adminUp = [protect, authorizeBrand, roleGuard('admin', 'superadmin')];
