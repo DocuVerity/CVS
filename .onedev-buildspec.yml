@@ -4,7 +4,7 @@ jobs:
   steps:
   - !PullRepository
     name: Sync from GitHub
-    remoteUrl: https://github.com
+    remoteUrl: https://github.com/DocuVerity/CVS.git
     userName: asmitdash
     passwordSecret: GITHUB_TOKEN
     refs: refs/heads/* refs/pull/*/head
