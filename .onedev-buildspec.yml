@@ -1,0 +1,19 @@
+version: 37
+jobs:
+- name: sync-and-verify-github
+  steps:
+  - !PullRepository
+    name: Sync from GitHub
+    remoteUrl: https://github.com
+    userName: asmitdash
+    passwordSecret: GITHUB_TOKEN
+    refs: refs/heads/* refs/pull/*/head:refs/remotes/origin/pr/*
+    force: true
+    condition: ALWAYS
+  triggers:
+  - !PullRequestUpdateTrigger {}
+  - !BranchUpdateTrigger {}
+  retryCondition: never
+  maxRetries: 3
+  retryDelay: 30
+  timeout: 3600
