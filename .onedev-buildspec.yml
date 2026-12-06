@@ -7,7 +7,7 @@ jobs:
     remoteUrl: https://github.com
     userName: asmitdash
     passwordSecret: GITHUB_TOKEN
-    refs: refs/heads/* refs/pull/*/head:refs/remotes/origin/pr/*
+    refs: refs/heads/* refs/pull/*/head
     force: true
     condition: ALWAYS
   triggers:
