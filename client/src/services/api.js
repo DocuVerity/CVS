@@ -191,4 +191,7 @@ export const autoProvisionMongo = () => api.post('/system/auto-provision/mongo')
 export const autoProvisionRedis = () => api.post('/system/auto-provision/redis');
 export const configureS3 = (payload) => api.post('/system/s3/configure', payload);
 
+export const getVerificationVendor = () => api.get('/verification-vendor');
+export const setVerificationVendor = (vendor, settings) => api.put('/verification-vendor', { vendor, settings });
+
 export default api;

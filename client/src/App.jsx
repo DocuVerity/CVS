@@ -11,6 +11,7 @@ import DashboardPage from './pages/DashboardPage';
 import DealersPage from './pages/DealersPage';
 import AuditorsPage from './pages/AuditorsPage';
 import SetupPage from './pages/SetupPage';
+import VerificationVendorPage from './pages/VerificationVendorPage';
 import EngineConfigPage from './pages/EngineConfigPage';
 import RulesEditorPage from './pages/RulesEditorPage';
 import RuleSchemaPage from './pages/RuleSchemaPage';
@@ -35,9 +36,10 @@ import ConnectionPage from './pages/ConnectionPage';
 import UnderConstructionPage from './pages/UnderConstructionPage';
 import { getSystemStatus } from './services/api';
 
-function PrivateRoute({ children }) {
+function PrivateRoute({ children, requiredRole }) {
     const { user, loading } = useAuth();
     if (loading) return <div>Loading...</div>;
+    if (requiredRole && user?.role !== requiredRole) return <Navigate to="/login" replace />;
     return user ? <Layout>{children}</Layout> : <Navigate to="/login" />;
 }
 
@@ -93,6 +95,7 @@ function App() {
                         {/* Admin */}
                         <Route path="/admin/dashboard" element={<PrivateRoute><DashboardPage /></PrivateRoute>} />
                         <Route path="/admin/setup" element={<PrivateRoute><SetupPage /></PrivateRoute>} />
+                        <Route path="/admin/verification-vendor" element={<PrivateRoute requiredRole="admin"><VerificationVendorPage /></PrivateRoute>} />
                         <Route path="/admin/engine" element={<PrivateRoute><EngineConfigPage /></PrivateRoute>} />
                         <Route path="/admin/fleet" element={<PrivateRoute><Ec2FleetPage /></PrivateRoute>} />
                         <Route path="/admin/rules" element={<PrivateRoute><RulesEditorPage /></PrivateRoute>} />

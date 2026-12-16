@@ -20,6 +20,7 @@ const NAV_GROUPS = [
         items: [
             { path: '/admin/setup',      icon: Settings,   label: 'Setup' },
             { path: '/admin/connection', icon: Plug,       label: 'Database Connection' },
+            { path: '/admin/verification-vendor', icon: Shield, label: 'Verification Vendor' },
             { path: '/admin/engine',     icon: Cpu,        label: 'AI Model' },
             { path: '/admin/fleet',      icon: Server,     label: 'Servers' },
             { path: '/admin/rules',      icon: ListChecks, label: 'Approval Rules' },

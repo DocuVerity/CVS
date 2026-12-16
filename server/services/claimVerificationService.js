@@ -1,4 +1,5 @@
 const Rule = require("../models/Rule");
+const { getVehicleDocuments } = require("./verification/documents");
 
 // ---------------- HELPERS ----------------
 
@@ -91,8 +92,7 @@ exports.verifyClaimsForRecord = async (record) => {
     if (record.claim_verification === "completed") return;
 
     const ext = record.extracted_data || {};
-    const dan = ext.dan || {};
-    const cddn = ext.cddn || {};
+    const { dan, cddn } = getVehicleDocuments(ext);
     const supports = ext.supports_offered || {};
     const verification = record.verification_result || {};
 

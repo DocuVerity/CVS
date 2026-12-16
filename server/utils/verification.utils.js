@@ -28,11 +28,12 @@ const normalizeDOB = (dob) => {
   dob = safe(dob);
   if (!dob) return "";
 
-  const parts = dob.split(/[./-]/);
-  if (parts.length !== 3) return "";
-
-  const [dd, mm, yyyy] = parts;
-  return `${yyyy}-${mm.padStart(2, "0")}-${dd.padStart(2, "0")}`;
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(dob);
+  const local = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})$/.exec(dob);
+  if (!iso && !local) return "";
+  const normalized = iso ? dob : `${local[3]}-${local[2].padStart(2, "0")}-${local[1].padStart(2, "0")}`;
+  const date = new Date(normalized + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().startsWith(normalized) ? normalized : "";
 };
 
 // ---------------- VIN NORMALIZATION ----------------

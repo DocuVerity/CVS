@@ -1,11 +1,7 @@
 const SalesRecord = require("../models/SalesRecord");
 
-const {
-  aadharVerificaion,
-  panVerificaion,
-  dlVerification,
-  rcVerification,
-} = require("../services/verificationService");
+const verificationService = require("../services/verificationService");
+const { getIdentityChecks, getVehicleDocuments } = require("../services/verification/documents");
 
 const {
   safe,
@@ -25,19 +21,19 @@ function pushStatusHistory(record, status, reason) {
   });
 }
 
-const runVerification = async () => {
+const runVerification = async ({ records, verify = verificationService.verify } = {}) => {
   console.log("\n===============================================");
   console.log("🚀 AUTO VERIFICATION PIPELINE STARTED");
   console.log("===============================================\n");
 
-  const records = await SalesRecord.find({
+  const batch = records ?? await SalesRecord.find({
     processing_pile: "automatic",
     verification_status: "pending",
   });
 
-  console.log(`🔍 Records fetched: ${records.length}`);
+  console.log(`🔍 Records fetched: ${batch.length}`);
 
-  for (const record of records) {
+  for (const record of batch) {
     console.log("\n--------------------------------------");
     console.log(`📄 Record ID: ${record._id}`);
     console.log("--------------------------------------");
@@ -53,6 +49,7 @@ const runVerification = async () => {
     };
 
     let customer_verified = false;
+    let unresolvedCustomerCheck = false;
     let vehicle_verified = false;
     let document_verified = false;
 
@@ -63,64 +60,38 @@ const runVerification = async () => {
 
     const customerName = safe(ext.customer_name || record.customerName);
 
-    const customerFlows = [
-      {
-        type: "Aadhaar",
-        col: ext.aadhaar_col,
-        verifyFn: aadharVerificaion,
-        id: "aadhaar_number",
-        name: "name_on_aadhaar",
-        dob: "dob_aadhaar",
-      },
-      {
-        type: "PAN",
-        col: ext.pan_col,
-        verifyFn: panVerificaion,
-        id: "pan_number",
-        name: "name_on_pan",
-        dob: "dob_pan",
-      },
-      {
-        type: "DL",
-        col: ext.dl_col,
-        verifyFn: dlVerification,
-        id: "dl_number",
-        name: "name_on_dl",
-        dob: "dob_dl",
-      },
-    ];
+    const customerFlows = getIdentityChecks(ext);
+    if (!customerFlows.length) continue;
 
     for (const flow of customerFlows) {
-      if (!flow.col || !flow.col[`${flow.type.toLowerCase()}_provided`])
+      const idNumber = safe(flow.idNumber);
+      const nameOnDoc = safe(flow.name);
+      const dob = normalizeDOB(flow.dob);
+
+      if (!idNumber || !nameOnDoc || !customerName) {
+        unresolvedCustomerCheck = true;
         continue;
-
-      console.log(`🔎 Trying ${flow.type} verification`);
-
-      const nameOnDoc = safe(flow.col[flow.name]);
-      const dob = normalizeDOB(flow.col[flow.dob]);
-
+      }
       if (!isNameMatching(customerName, nameOnDoc)) {
-        console.log(`❌ ${flow.type} Name mismatch`);
+        console.log(`❌ ${flow.label} Name mismatch`);
         continue;
       }
 
-      try {
-        const result = await flow.verifyFn({
-          name: nameOnDoc,
-          dob,
-          [flow.id]: safe(flow.col[flow.id]),
-        });
-
-        if (result?.status?.status_matching === "success") {
-          customer_verified = true;
-          verification_result.customer_verification_result = `Verified by ${flow.type}`;
-          console.log(`✅ Customer verified via ${flow.type}`);
-          break;
-        }
-      } catch (err) {
-        console.log(`⚠️ ${flow.type} API error`);
+      const result = await verify(flow.check, { idNumber, name: nameOnDoc, dob });
+      if (result.outcome === "matched") {
+        customer_verified = true;
+        verification_result.customer_verification_result = `Verified by ${flow.label}`;
+        break;
+      }
+      if (result.outcome !== "mismatch") {
+        unresolvedCustomerCheck = true;
+        console.warn("[Verification] Inconclusive customer check", record._id, flow.check, result.outcome, result.reason);
       }
     }
+
+    // Another available identity document may still establish a match.
+    // Until one does, an inconclusive check leaves the current review pending.
+    if (!customer_verified && unresolvedCustomerCheck) continue;
 
     if (!customer_verified) {
       verification_result.customer_verification_result = "Customer Invalid";
@@ -132,13 +103,13 @@ const runVerification = async () => {
     // =====================================================
     console.log("\n➡️ Vehicle Verification Started");
 
-    const vinDan = normalizeVehicleId(ext.dan?.vin_number_dan);
+    const { dan, taxInvoice, cddn } = getVehicleDocuments(ext);
+    const vinDan = normalizeVehicleId(dan.vin_number_dan ?? dan.vin_extracted);
     const vinInvoice = normalizeVehicleId(
-      ext.tax_invoice?.chassis_number_tax_invoice
+      taxInvoice.chassis_number_tax_invoice ?? taxInvoice.vin_extracted
     );
     const vinRecord = normalizeVehicleId(record.chasisNumber);
 
-    console.log({ vinDan, vinInvoice, vinRecord });
 
     if (vinDan && vinInvoice && vinRecord) {
       if (vinDan === vinInvoice && vinDan === vinRecord) {
@@ -164,10 +135,6 @@ const runVerification = async () => {
     // DOCUMENT VERIFICATION
     // =====================================================
     console.log("\n➡️ Document Verification Started");
-
-    const dan = ext.dan || {};
-    const taxInvoice = ext.tax_invoice || {};
-    const cddn = ext.cddn || {};
 
     // ---------------- DAN MUST HAVE STAMP + SIGN ----------------
     const danValid =
@@ -216,8 +183,9 @@ const runVerification = async () => {
     }
 
     // RC + CEDN
-    const rc = ext.rc_col || {};
-    const cedn = ext.cedn_col || {};
+    const exchange = ext.exchange_loyalty_documents ?? ext.documents ?? {};
+    const rc = ext.rc_col ?? exchange.rc ?? ext.vehicle_documents?.rc ?? {};
+    const cedn = ext.cedn_col ?? exchange.cedn ?? {};
 
     const cednPresent =
       cedn &&
@@ -225,109 +193,18 @@ const runVerification = async () => {
       cedn.old_car_chassis ||
       cedn.old_car_model);
 
-    // =============================================== THIS ENTIRE SECTION IS THE ACTUAL CHECKS FOR EXCHANGE ELIGIBILITY ==================================================
-    // ==================================== THIS IS COMMENTED FOR NOW DUE TO GEMINI API UNAVAILABILITY and HUMAN HANDWRITING ON CEDN =================================
-
-    // if (Object.keys(rc).length && cednPresent) {
-    //   console.log("🔎 Exchange Case");
-
-    //   const ownerMatch = isNameMatching(
-    //     rc.registered_owner,
-    //     cedn.old_car_owner_name
-    //   );
-
-    //   if (ownerMatch) {
-    //     try {
-    //       const rcResult = await rcVerification({
-    //         vehicle_rc: rc.rc_number,
-    //         chassis_number: rc.chassis_number_rc,
-    //         name: rc.registered_owner,
-    //       });
-
-    //       const cednValid =
-    //         cedn.dealer_stamp_present === true &&
-    //         cedn.customer_signature_present === true;
-
-    //       if (rcResult?.status?.status_matching === "success" && cednValid) {
-    //         verification_result.exchange_eligibility = true;
-    //         console.log("✅ Exchange Verified");
-    //       } else {
-    //         console.log("❌ Exchange Visual Verification Failed");
-    //       }
-    //     } catch (e) {
-    //       console.log("⚠️ RC API error");
-    //     }
-    //   }
-    // } 
-    
-
-    // =============================================== THIS ENTIRE SECTION IS THE ACTUAL CHECKS FOR EXCHANGE ELIGIBILITY ==================================================
-    // ==================================== THIS IS COMMENTED FOR NOW DUE TO GEMINI API UNAVAILABILITY and HUMAN HANDWRITING ON CEDN =================================
-
-    // =============================================== THIS ENTIRE SECTION IS THE TEMPORARY CHECKS FOR EXCHANGE ELIGIBILITY ==================================================
-    // ==================================== THIS IS COMMENTED FOR NOW DUE TO GEMINI API UNAVAILABILITY and HUMAN HANDWRITING ON CEDN =================================
-
-    if (Object.keys(rc).length && cednPresent) {
-      console.log("🔎 Exchange Case");
-
-      // 🔴 TEMPORARILY DISABLED: Name Matching (handwritten issues)
-      /*
-      const ownerMatch = isNameMatching(
-        rc.registered_owner,
-        cedn.old_car_owner_name
-      );
-      */
-
-      const ownerMatch = true; // bypass for now
-
-      if (ownerMatch) {
-        try {
-          const rcResult = await rcVerification({
-            vehicle_rc: rc.rc_number,
-            chassis_number: rc.chassis_number_rc,
-            name: rc.registered_owner,
-          });
-
-          // 🔴 TEMPORARILY DISABLED: CEDN stamp + signature validation
-          /*
-          const cednValid =
-            cedn.dealer_stamp_present === true &&
-            cedn.customer_signature_present === true;
-          */
-
-          const cednValid = true; // bypass for now
-
-          if (rcResult?.status?.status_matching === "success" && cednValid) {
-            verification_result.exchange_eligibility = true;
-            console.log("✅ Exchange Verified (relaxed rules)");
-          } else {
-            console.log("❌ Exchange Verification Failed");
-          }
-        } catch (e) {
-          console.log("⚠️ RC API error");
-        }
-      }
-    }
-
-    // =============================================== THIS ENTIRE SECTION IS THE ACTUAL CHECKS FOR EXCHANGE ELIGIBILITY ==================================================
-    // ==================================== THIS IS COMMENTED FOR NOW DUE TO GEMINI API UNAVAILABILITY and HUMAN HANDWRITING ON CEDN =================================
-    
-    else if (Object.keys(rc).length) {
-      console.log("🔎 Loyalty Case");
-
-      try {
-        const rcResult = await rcVerification({
-          vehicle_rc: rc.rc_number,
-          chassis_number: rc.chassis_number_rc,
-          name: rc.registered_owner,
-        });
-
-        if (rcResult?.status?.status_matching === "success") {
-          verification_result.loyalty_eligibility = true;
-          console.log("✅ Loyalty Verified");
-        }
-      } catch (e) {
-        console.log("⚠️ RC API error");
+    if (Object.keys(rc).length && rc.present !== false) {
+      const result = await verify("rc", {
+        idNumber: safe(rc.rc_number),
+        chassisNumber: safe(rc.chassis_number_rc ?? rc.chassis_number ?? rc.vin_extracted),
+        name: safe(rc.registered_owner ?? rc.owner_name)
+      });
+      if (result.outcome === "matched") {
+        if (cednPresent) verification_result.exchange_eligibility = true;
+        else verification_result.loyalty_eligibility = true;
+      } else if (result.outcome !== "mismatch") {
+        console.warn("[Verification] Inconclusive RC check", record._id, result.outcome, result.reason);
+        continue;
       }
     }
 
