@@ -1,22 +1,13 @@
-const isObjectNonEmpty = (obj) =>
-  obj && typeof obj === "object" && Object.keys(obj).length > 0;
+const { getIdentityChecks, getVehicleDocuments } = require("./verification/documents");
 
-const isIdentityPresent = (extracted) => {
-  return (
-    isObjectNonEmpty(extracted?.pan_col) ||
-    isObjectNonEmpty(extracted?.aadhaar_col) ||
-    isObjectNonEmpty(extracted?.dl_col)
-  );
-};
+const isPresent = (doc) =>
+  typeof doc === "object" && doc.present !== false && Object.keys(doc).length > 0;
 
 const isCompleteRecord = (record) => {
   const ext = record.extracted_data || {};
 
-  const identity = isIdentityPresent(ext);
-  const dan = isObjectNonEmpty(ext.dan);
-  const taxInvoice = isObjectNonEmpty(ext.tax_invoice);
-
-  return identity && dan && taxInvoice;
+  const { dan, taxInvoice } = getVehicleDocuments(ext);
+  return getIdentityChecks(ext).length > 0 && isPresent(dan) && isPresent(taxInvoice);
 };
 
 module.exports = { isCompleteRecord };

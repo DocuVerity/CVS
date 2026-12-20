@@ -159,6 +159,7 @@ app.use('/api/auth', require('./routes/auth.routes'));
 app.use('/api/dealers', require('./routes/dealer.routes'));
 app.use('/api/auditors', require('./routes/auditor.routes'));
 app.use('/api/setup', require('./routes/setup.routes'));
+app.use('/api/verification-vendor', require('./routes/verificationVendor.routes'));
 app.use('/api/engine', require('./routes/engineConfig.routes'));
 app.use('/api/audit', require('./routes/auditPipeline.routes'));
 app.use('/api/rules', require('./routes/rules.routes'));

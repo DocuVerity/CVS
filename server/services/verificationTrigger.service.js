@@ -22,7 +22,7 @@ const checkThresholdAndTrigger = async () => {
     completeRecords.length % VERIFICATION_THRESHOLD === 0
   ) {
     console.log("🚀 Threshold reached → Starting Verification");
-    await runVerification();
+    await runVerification({ records: completeRecords });
   }
 };
 
