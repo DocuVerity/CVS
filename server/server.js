@@ -20,6 +20,7 @@ const { RedisStore } = require('rate-limit-redis');
 const cookieParser = require('cookie-parser');
 const connectDB = require('./config/db');
 const initCronJobs = require('./services/cronJobs');
+const deploymentHeartbeat = require('./services/deploymentHeartbeat.service');
 const mongoose = require('mongoose');
 
 const app = express();
@@ -52,6 +53,8 @@ app.use(require('./middleware/requestContext.middleware').requestContext);
 app.use(morgan(process.env.NODE_ENV === 'production' ? 'combined' : 'dev', {
     skip: (req) => req.url === '/api/system/status'
 }));
+// Central heartbeat restriction: before static files and application routes.
+app.use(deploymentHeartbeat.middleware);
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 // ── Redis clients (only created if REDIS_URL is set; otherwise the admin
@@ -59,6 +62,27 @@ app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 let pubClient = null;
 let subClient = null;
 const io = new Server(server, { cors: corsOptions });
+
+io.use((socket, next) => {
+    if (deploymentHeartbeat.getStatus().restricted) {
+        const error = new Error('Application access is restricted');
+        error.data = { code: 'APPLICATION_RESTRICTED' };
+        return next(error);
+    }
+
+    next();
+});
+
+deploymentHeartbeat.onStateChange((status) => {
+    if (!status.restricted) return;
+
+    for (const socket of io.sockets.sockets.values()) {
+        socket.emit('application-restricted', {
+            code: 'APPLICATION_RESTRICTED'
+        });
+        socket.disconnect(true);
+    }
+});
 
 if (env.REDIS_URL) {
     pubClient = createClient({ url: env.REDIS_URL, socket: { family: 0 } });
@@ -199,6 +223,7 @@ app.use((err, req, res, next) => {
 
 const PORT = env.PORT || 5000;
 server.listen(PORT, () => {
+    deploymentHeartbeat.start();
     console.log(`🚀 Server running on port ${PORT} [${env.NODE_ENV}]`);
     console.log(`🔌 Socket.IO server ready on port ${PORT}`);
 });

@@ -13,6 +13,11 @@ const { z } = require('zod');
 const envSchema = z.object({
     NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
     PORT: z.string().default('5000'),
+    // Central deployment heartbeat monitor (optional)
+    HEARTBEAT_MONITOR_URL: z.string().url().optional(),
+    HEARTBEAT_DEPLOYMENT_ID: z.string().uuid().optional(),
+    HEARTBEAT_DEPLOYMENT_TOKEN: z.string().min(32).optional(),
+    HEARTBEAT_INTERVAL_SECONDS: z.coerce.number().int().positive().default(60),
 
     // Optional now — wired in via the Connection page if missing.
     MONGO_URI: z.string().url({ message: 'MONGO_URI must be a valid URL' }).optional(),

@@ -20,3 +20,7 @@ server/.env*
 # IDE
 .vscode/
 .idea/
+
+# Heartbeat runtime state
+.heartbeat-state.json*
+.heartbeat-restricted
