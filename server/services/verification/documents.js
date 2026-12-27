@@ -4,19 +4,21 @@ function getIdentityChecks(extracted) {
     const kyc = extracted.kyc_documents ?? extracted.documents ?? {};
     const checks = [];
 
-    for (const [check, label] of [['aadhaar', 'Aadhaar'], ['pan', 'PAN'], ['dl', 'DL']]) {
-        const legacy = extracted[`${check}_col`];
-        const grouped = kyc[check] ?? (check === 'dl' ? kyc.driving_license : undefined);
+    for (const [check, label] of [['aadhaar', 'Aadhaar'], ['pan', 'PAN'], ['dl', 'DL'], ['voter', 'Voter ID'], ['passport', 'Passport']]) {
+        const legacyKey = check === 'voter' ? 'voter_id' : check;
+        const legacy = extracted[`${legacyKey}_col`];
+        const grouped = kyc[legacyKey] ?? kyc[check] ?? (check === 'dl' ? kyc.driving_license : undefined);
         const doc = legacy ?? grouped;
         if (!doc || doc.present === false || !Object.keys(doc).length) continue;
-        if (legacy && !legacy[`${check}_provided`]) continue;
+        if (legacy && !legacy[`${legacyKey}_provided`]) continue;
 
         checks.push({
             check,
             label,
-            idNumber: doc[`${check}_number`] ?? doc.number ?? doc.id_number,
-            name: doc[`name_on_${check}`] ?? doc.customer_name_extracted ?? doc.name,
-            dob: doc[`dob_${check}`] ?? doc.dob
+            idNumber: check === 'passport' ? (doc.passport_file_number ?? doc.file_number) :
+                doc[`${legacyKey}_number`] ?? doc.number ?? doc.id_number,
+            name: doc[`name_on_${legacyKey}`] ?? doc.customer_name_extracted ?? doc.name,
+            dob: doc[`dob_${legacyKey}`] ?? doc.dob
         });
     }
     return checks;

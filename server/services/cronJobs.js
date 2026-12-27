@@ -1,8 +1,18 @@
 const cron = require('node-cron');
 const SalesRecord = require('../models/SalesRecord');
 
+const { resumeIdfy } = require('./verification/resumeIdfy');
+
 const initCronJobs = () => {
     console.log('Initializing Cron Jobs...');
+
+    cron.schedule('* * * * *', async () => {
+        try {
+            await resumeIdfy();
+        } catch {
+            console.error('[Cron] Could not resume IDfy verification tasks.');
+        }
+    }, { noOverlap: true });
 
     // Run every day at midnight (00:00)
     cron.schedule('0 0 * * *', async () => {

@@ -1,14 +1,23 @@
+const { isNameMatching } = require('../../utils/verification.utils');
 const ENDPOINT = 'https://api-dev.springscan.springverify.com/v4/databaseCheck';
 
 const docTypes = new Map([
     ['aadhaar', 'ind_aadhaar'], ['pan', 'ind_pan'], ['dl', 'ind_driving_license'],
-    ['rc', 'ind_rc'], ['gst', 'ind_gst_certificate']
+    ['voter', 'ind_voter_id'], ['passport', 'ind_passport'], ['rc', 'ind_rc'], ['gst', 'ind_gst_certificate']
 ]);
 
 function buildPayload(check, input) {
     const payload = { docType: docTypes.get(check) };
     if (!input?.idNumber) return null;
-    if (check === 'gst') {
+    if (check === 'passport') {
+        if (!input.dob || !input.name) return null;
+        payload.manual_input = { passport_file_number: input.idNumber, dob: input.dob };
+        payload.success_parameters = ['dob'];
+    } else if (check === 'voter') {
+        if (!input.name) return null;
+        payload.manual_input = { id_number: input.idNumber, name: input.name };
+        payload.success_parameters = ['id_number', 'name'];
+    } else if (check === 'gst') {
         payload.manual_input = { gstin: input.idNumber };
     } else if (check === 'rc') {
         if (!input.chassisNumber || !input.name) return null;
@@ -47,6 +56,12 @@ function interpret(body, payload, input) {
     }
     switch (body.status.status_matching) {
         case 'success':
+            if (payload.docType === 'ind_passport') {
+                const source = body.output?.source;
+                if (!source?.name || !source.passport_file_number) return { outcome: 'unavailable' };
+                if (source.passport_file_number !== input.idNumber) return { outcome: 'unavailable' };
+                return { outcome: isNameMatching(input.name, source.name) ? 'matched' : 'mismatch' };
+            }
             return payload.docType === 'ind_rc'
                 ? verifyRcEvidence(body.output?.source, input)
                 : { outcome: 'matched' };
@@ -56,7 +71,9 @@ function interpret(body, payload, input) {
     }
 }
 
-async function verify(check, input, { apiKey }, request = fetch) {
+async function verify(check, input, { apiKey }, context = {}) {
+    const request = typeof context === 'function' ? context : context.request ?? fetch;
+    if (check === 'udyam') return { outcome: 'unsupported', reason: 'udyam_contract_unconfirmed' };
     if (!docTypes.has(check)) return { outcome: 'unsupported' };
     const payload = buildPayload(check, input);
     if (!payload) return { outcome: 'missing_input' };

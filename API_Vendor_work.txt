@@ -1,0 +1,16 @@
+API vendor verification — deferred checks
+Decision recorded 27 December 2026
+
+Aadhaar verification
+Use SpringVerify for the existing flow based on extracted Aadhaar details.
+IDfy documents a DigiLocker flow that requires customer interaction. The team
+deferred that integration. Select SpringVerify when Aadhaar verification is
+required. When IDfy is selected and the extracted name matches the customer
+name, an Aadhaar-only check stays pending. The existing local name check runs
+first. A name mismatch can lead to rejection before any vendor call.
+
+Udyam registration verification
+Use IDfy for current Udyam Registration Numbers. SpringVerify lists the check
+as ind_udyam. The team previously requested its API documentation and is still
+awaiting the request format and a completed response example. SpringVerify
+Udyam verification is deferred until those details are available.

@@ -46,6 +46,15 @@ test('admin configuration through to persisted KYC with a simulated SpringScan r
     assert.ok(!read.text.includes(stored.encryptedSettings));
     assert.ok(!read.text.includes(body.settings.apiKey));
 
+    const idfy = { vendor: 'idfy', settings: { accountId: 'fixture-account', apiKey: 'fixture-api-key' } };
+    const providers = read.body.data.vendors;
+    assert.deepEqual(providers.find(item => item.id === 'idfy').fields.map(field => field.key), ['accountId', 'apiKey']);
+    await api.put(path).set('Authorization', admin).send(idfy).expect(204);
+    const selected = await api.get(path).set('Authorization', admin).expect(200);
+    assert.equal(selected.body.data.activeVendor, 'idfy');
+    for (const secret of Object.values(idfy.settings)) assert.ok(!selected.text.includes(secret));
+    await api.put(path).set('Authorization', admin).send(body).expect(204);
+
     const baseRecord = {
         dealerCode: 'TEST', chasisNumber: 'TEST-CHASSIS', customerName: 'Example Buyer',
         status: 'Under 1st Lot Review', processing_pile: 'automatic', claim_verification: 'completed'

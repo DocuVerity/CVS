@@ -55,6 +55,7 @@ export default function VerificationVendorPage() {
                                 {config.vendors.map(v => <option key={v.id} value={v.id}>{v.label}</option>)}
                             </select>
                         </label>
+                        {provider?.description && <p className="text-sm text-slate-600">{provider.description}</p>}
                         {provider?.fields.map(field => (
                             <label key={field.key} className="block">{field.label}
                                 <input type={field.type} autoComplete="off" required value={settings[field.key] || ''}

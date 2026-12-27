@@ -156,7 +156,7 @@ test('grouped identity evidence needs an ID before the controller can decide KYC
     assert.equal(pending.verification_status, 'pending');
     assert.equal(verify.mock.callCount(), 1);
     assert.deepEqual(verify.mock.calls[0].arguments, [
-        'dl', { idNumber: input.idNumber, name: input.name, dob: input.dob }
+        'dl', { idNumber: input.idNumber, name: input.name, dob: input.dob }, { recordId: complete._id, resumeAccount: undefined, resumeBatch: true }
     ]);
     assert.equal(complete.customer_verification, 'valid');
     assert.equal(complete.vehicle_verification, 'valid');
@@ -189,4 +189,20 @@ test('existing RC evidence selects the appropriate exchange or loyalty check', a
     assert.equal(loyalty.verification_result.exchange_eligibility, false);
     assert.equal(exchange.verification_result.exchange_eligibility, true);
     assert.equal(exchange.verification_result.loyalty_eligibility, false);
+});
+
+test('SpringScan voter and passport requests use the documented manual identifiers', async () => {
+    for (const [check, docType, manual] of [
+        ['voter', 'ind_voter_id', { id_number: input.idNumber, name: input.name }],
+        ['passport', 'ind_passport', { passport_file_number: input.idNumber, dob: input.dob }]
+    ]) {
+        const result = await springScan.verify(check, input, settings, async (_url, opts) => {
+            const request = JSON.parse(opts.body);
+            assert.equal(request.docType, docType);
+            assert.deepEqual(request.manual_input, manual);
+            return Response.json({ ...response(docType), output: { source: { name: input.name, passport_file_number: input.idNumber } } });
+        });
+        assert.equal(result.outcome, 'matched');
+    }
+    assert.equal((await springScan.verify('udyam', input, settings)).reason, 'udyam_contract_unconfirmed');
 });

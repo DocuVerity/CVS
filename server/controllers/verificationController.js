@@ -21,7 +21,7 @@ function pushStatusHistory(record, status, reason) {
   });
 }
 
-const runVerification = async ({ records, verify = verificationService.verify } = {}) => {
+const runVerification = async ({ records, verify = verificationService.verify, resumeAccount } = {}) => {
   console.log("\n===============================================");
   console.log("🚀 AUTO VERIFICATION PIPELINE STARTED");
   console.log("===============================================\n");
@@ -38,6 +38,7 @@ const runVerification = async ({ records, verify = verificationService.verify } 
     console.log(`📄 Record ID: ${record._id}`);
     console.log("--------------------------------------");
 
+    const context = { recordId: record._id, resumeAccount, resumeBatch: true };
     const ext = record.extracted_data || {};
     let verification_result = {
       customer_verification_result: null,
@@ -77,7 +78,7 @@ const runVerification = async ({ records, verify = verificationService.verify } 
         continue;
       }
 
-      const result = await verify(flow.check, { idNumber, name: nameOnDoc, dob });
+      const result = await verify(flow.check, { idNumber, name: nameOnDoc, dob }, context);
       if (result.outcome === "matched") {
         customer_verified = true;
         verification_result.customer_verification_result = `Verified by ${flow.label}`;
@@ -198,7 +199,7 @@ const runVerification = async ({ records, verify = verificationService.verify } 
         idNumber: safe(rc.rc_number),
         chassisNumber: safe(rc.chassis_number_rc ?? rc.chassis_number ?? rc.vin_extracted),
         name: safe(rc.registered_owner ?? rc.owner_name)
-      });
+      }, context);
       if (result.outcome === "matched") {
         if (cednPresent) verification_result.exchange_eligibility = true;
         else verification_result.loyalty_eligibility = true;
