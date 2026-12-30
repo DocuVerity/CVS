@@ -3,6 +3,11 @@ const mongoose = require("mongoose");
 const { ALLOWED_COLLECTIONS } = require("../config/changeStream.config");
 // const springVerifyService = require("./springVerify.service");
 const verificationTriggerService = require("./verificationTrigger.service")
+const deploymentHeartbeat = require("./deploymentHeartbeat.service");
+
+function isApplicationRestricted() {
+  return deploymentHeartbeat.getStatus().restricted;
+}
 
 /**
  * Initializes MongoDB Change Streams
@@ -32,6 +37,7 @@ const initChangeStreams = (io) => {
  * Handle change event
  */
 const handleStreamChange = (io, change) => {
+  if (isApplicationRestricted()) return;
   const collectionName = change.ns?.coll;
   const operationType = change.operationType;
 

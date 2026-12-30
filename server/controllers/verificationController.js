@@ -11,6 +11,11 @@ const {
 } = require("../utils/verification.utils");
 
 const claimVerificationService = require("../services/claimVerificationService");
+const deploymentHeartbeat = require("../services/deploymentHeartbeat.service");
+
+function isApplicationRestricted() {
+  return deploymentHeartbeat.getStatus().restricted;
+}
 
 function pushStatusHistory(record, status, reason) {
   record.statusHistory.push({
@@ -22,18 +27,24 @@ function pushStatusHistory(record, status, reason) {
 }
 
 const runVerification = async ({ records, verify = verificationService.verify } = {}) => {
+  if (isApplicationRestricted()) return;
   console.log("\n===============================================");
   console.log("🚀 AUTO VERIFICATION PIPELINE STARTED");
   console.log("===============================================\n");
+
+  if (isApplicationRestricted()) return;
 
   const batch = records ?? await SalesRecord.find({
     processing_pile: "automatic",
     verification_status: "pending",
   });
 
+  if (isApplicationRestricted()) return;
+
   console.log(`🔍 Records fetched: ${batch.length}`);
 
   for (const record of batch) {
+    if (isApplicationRestricted()) return;
     console.log("\n--------------------------------------");
     console.log(`📄 Record ID: ${record._id}`);
     console.log("--------------------------------------");
@@ -77,7 +88,9 @@ const runVerification = async ({ records, verify = verificationService.verify } 
         continue;
       }
 
+      if (isApplicationRestricted()) return;
       const result = await verify(flow.check, { idNumber, name: nameOnDoc, dob });
+      if (isApplicationRestricted()) return;
       if (result.outcome === "matched") {
         customer_verified = true;
         verification_result.customer_verification_result = `Verified by ${flow.label}`;
@@ -194,11 +207,13 @@ const runVerification = async ({ records, verify = verificationService.verify } 
       cedn.old_car_model);
 
     if (Object.keys(rc).length && rc.present !== false) {
+      if (isApplicationRestricted()) return;
       const result = await verify("rc", {
         idNumber: safe(rc.rc_number),
         chassisNumber: safe(rc.chassis_number_rc ?? rc.chassis_number ?? rc.vin_extracted),
         name: safe(rc.registered_owner ?? rc.owner_name)
       });
+      if (isApplicationRestricted()) return;
       if (result.outcome === "matched") {
         if (cednPresent) verification_result.exchange_eligibility = true;
         else verification_result.loyalty_eligibility = true;
@@ -229,12 +244,20 @@ const runVerification = async ({ records, verify = verificationService.verify } 
     record.verification_status = "completed";
     record.verification_result = verification_result;
 
-    
-    await record.save();
-    if (verification_result.claim_eligibility) {
-      await claimVerificationService.verifyClaimsForRecord(record);
 
-      
+    if (isApplicationRestricted()) return;
+
+
+    await record.save();
+
+
+    if (isApplicationRestricted()) return;
+    if (verification_result.claim_eligibility) {
+      if (isApplicationRestricted()) return;
+      await claimVerificationService.verifyClaimsForRecord(record);
+      if (isApplicationRestricted()) return;
+
+
     } else {
       let reason;
       if (!customer_verified) {
@@ -259,7 +282,11 @@ const runVerification = async ({ records, verify = verificationService.verify } 
 
         pushStatusHistory(record, record.status, rejection);
 
+        if (isApplicationRestricted()) return;
+
         await record.save();
+
+        if (isApplicationRestricted()) return;
       }
       else if (record.status === "Under Final Review") {
         const rejection = `Final Lot Rejection - ${reason}`;
@@ -275,7 +302,11 @@ const runVerification = async ({ records, verify = verificationService.verify } 
 
         pushStatusHistory(record, record.status, rejection);
 
+        if (isApplicationRestricted()) return;
+
         await record.save();
+
+        if (isApplicationRestricted()) return;
       }
     }
 

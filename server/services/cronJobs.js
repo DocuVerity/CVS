@@ -1,11 +1,13 @@
 const cron = require('node-cron');
 const SalesRecord = require('../models/SalesRecord');
+const deploymentHeartbeat = require("./deploymentHeartbeat.service");
 
 const initCronJobs = () => {
     console.log('Initializing Cron Jobs...');
 
     // Run every day at midnight (00:00)
     cron.schedule('0 0 * * *', async () => {
+        if (deploymentHeartbeat.getStatus().restricted) return;
         console.log('Running daily check for Time Barred records...');
         try {
             const now = new Date();
