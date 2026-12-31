@@ -1,7 +1,10 @@
 const SalesRecord = require("../models/SalesRecord");
 
 const verificationService = require("../services/verificationService");
-const { getIdentityChecks, getVehicleDocuments } = require("../services/verification/documents");
+const {
+  getIdentityChecks,
+  getVehicleDocuments,
+} = require("../services/verification/documents");
 
 const {
   safe,
@@ -11,29 +14,46 @@ const {
 } = require("../utils/verification.utils");
 
 const claimVerificationService = require("../services/claimVerificationService");
+const deploymentHeartbeat = require("../services/deploymentHeartbeat.service");
+
+function isApplicationRestricted() {
+  return deploymentHeartbeat.getStatus().restricted;
+}
 
 function pushStatusHistory(record, status, reason) {
   record.statusHistory.push({
     status,
     changedAt: new Date(),
     changedBy: "system",
-    reason
+    reason,
   });
 }
 
-const runVerification = async ({ records, verify = verificationService.verify, resumeAccount } = {}) => {
+const runVerification = async ({
+  records,
+  verify = verificationService.verify,
+  resumeAccount,
+} = {}) => {
+  if (isApplicationRestricted()) return;
   console.log("\n===============================================");
   console.log("🚀 AUTO VERIFICATION PIPELINE STARTED");
   console.log("===============================================\n");
 
-  const batch = records ?? await SalesRecord.find({
-    processing_pile: "automatic",
-    verification_status: "pending",
-  });
+  if (isApplicationRestricted()) return;
+
+  const batch =
+    records ??
+    (await SalesRecord.find({
+      processing_pile: "automatic",
+      verification_status: "pending",
+    }));
+
+  if (isApplicationRestricted()) return;
 
   console.log(`🔍 Records fetched: ${batch.length}`);
 
   for (const record of batch) {
+    if (isApplicationRestricted()) return;
     console.log("\n--------------------------------------");
     console.log(`📄 Record ID: ${record._id}`);
     console.log("--------------------------------------");
@@ -46,7 +66,7 @@ const runVerification = async ({ records, verify = verificationService.verify, r
       document_verification_result: null,
       exchange_eligibility: false,
       loyalty_eligibility: false,
-      claim_eligibility: false
+      claim_eligibility: false,
     };
 
     let customer_verified = false;
@@ -78,7 +98,15 @@ const runVerification = async ({ records, verify = verificationService.verify, r
         continue;
       }
 
-      const result = await verify(flow.check, { idNumber, name: nameOnDoc, dob }, context);
+      if (isApplicationRestricted()) return;
+
+      const result = await verify(
+        flow.check,
+        { idNumber, name: nameOnDoc, dob },
+        context,
+      );
+
+      if (isApplicationRestricted()) return;
       if (result.outcome === "matched") {
         customer_verified = true;
         verification_result.customer_verification_result = `Verified by ${flow.label}`;
@@ -86,7 +114,13 @@ const runVerification = async ({ records, verify = verificationService.verify, r
       }
       if (result.outcome !== "mismatch") {
         unresolvedCustomerCheck = true;
-        console.warn("[Verification] Inconclusive customer check", record._id, flow.check, result.outcome, result.reason);
+        console.warn(
+          "[Verification] Inconclusive customer check",
+          record._id,
+          flow.check,
+          result.outcome,
+          result.reason,
+        );
       }
     }
 
@@ -107,10 +141,9 @@ const runVerification = async ({ records, verify = verificationService.verify, r
     const { dan, taxInvoice, cddn } = getVehicleDocuments(ext);
     const vinDan = normalizeVehicleId(dan.vin_number_dan ?? dan.vin_extracted);
     const vinInvoice = normalizeVehicleId(
-      taxInvoice.chassis_number_tax_invoice ?? taxInvoice.vin_extracted
+      taxInvoice.chassis_number_tax_invoice ?? taxInvoice.vin_extracted,
     );
     const vinRecord = normalizeVehicleId(record.chasisNumber);
-
 
     if (vinDan && vinInvoice && vinRecord) {
       if (vinDan === vinInvoice && vinDan === vinRecord) {
@@ -128,9 +161,7 @@ const runVerification = async ({ records, verify = verificationService.verify, r
       ? "Vehicle Consistent"
       : "Vehicle Inconsistent";
 
-    console.log(
-      vehicle_verified ? "✅ Vehicle Verified" : "❌ Vehicle Failed"
-    );
+    console.log(vehicle_verified ? "✅ Vehicle Verified" : "❌ Vehicle Failed");
 
     // =====================================================
     // DOCUMENT VERIFICATION
@@ -155,10 +186,7 @@ const runVerification = async ({ records, verify = verificationService.verify, r
       // Only check CDDN if tax invoice visual flags missing
       if (!taxInvoiceValid) {
         const cddnPresent =
-          cddn &&
-          (cddn.customer_name_cddn ||
-          cddn.vin_cddn ||
-          cddn.model_name);
+          cddn && (cddn.customer_name_cddn || cddn.vin_cddn || cddn.model_name);
         if (cddnPresent) {
           cddnValid =
             cddn.dealer_stamp_present === true &&
@@ -174,10 +202,9 @@ const runVerification = async ({ records, verify = verificationService.verify, r
 
       if (taxInvoiceValid || cddnValid) {
         document_verified = true;
-        verification_result.document_verification_result =
-          taxInvoiceValid
-            ? "DAN + Tax Invoice visual verified"
-            : "DAN + CDDN visual verified";
+        verification_result.document_verification_result = taxInvoiceValid
+          ? "DAN + Tax Invoice visual verified"
+          : "DAN + CDDN visual verified";
 
         console.log("✅ Document Visual Verification Passed");
       }
@@ -190,30 +217,47 @@ const runVerification = async ({ records, verify = verificationService.verify, r
 
     const cednPresent =
       cedn &&
-      (cedn.old_car_owner_name ||
-      cedn.old_car_chassis ||
-      cedn.old_car_model);
+      (cedn.old_car_owner_name || cedn.old_car_chassis || cedn.old_car_model);
 
+    //
     if (Object.keys(rc).length && rc.present !== false) {
-      const result = await verify("rc", {
-        idNumber: safe(rc.rc_number),
-        chassisNumber: safe(rc.chassis_number_rc ?? rc.chassis_number ?? rc.vin_extracted),
-        name: safe(rc.registered_owner ?? rc.owner_name)
-      }, context);
+      if (isApplicationRestricted()) return;
+
+      const result = await verify(
+        "rc",
+        {
+          idNumber: safe(rc.rc_number),
+          chassisNumber: safe(
+            rc.chassis_number_rc ?? rc.chassis_number ?? rc.vin_extracted,
+          ),
+          name: safe(rc.registered_owner ?? rc.owner_name),
+        },
+        context,
+      );
+
+      if (isApplicationRestricted()) return;
+
       if (result.outcome === "matched") {
-        if (cednPresent) verification_result.exchange_eligibility = true;
-        else verification_result.loyalty_eligibility = true;
+        if (cednPresent) {
+          verification_result.exchange_eligibility = true;
+        } else {
+          verification_result.loyalty_eligibility = true;
+        }
       } else if (result.outcome !== "mismatch") {
-        console.warn("[Verification] Inconclusive RC check", record._id, result.outcome, result.reason);
+        console.warn(
+          "[Verification] Inconclusive RC check",
+          record._id,
+          result.outcome,
+          result.reason,
+        );
         continue;
       }
     }
 
     // THIS IS THE ACTUAL CASE TO FINALIZE CLAIM ELIGIBILITY
     verification_result.claim_eligibility =
-      customer_verified &&
-      vehicle_verified;
-      // document_verified;
+      customer_verified && vehicle_verified;
+    // document_verified;
 
     console.log("✅ Document Verification Completed");
 
@@ -221,21 +265,20 @@ const runVerification = async ({ records, verify = verificationService.verify, r
     // FINAL UPDATE
     // =====================================================
     record.customer_verification = customer_verified ? "valid" : "invalid";
-    record.vehicle_verification = vehicle_verified
-      ? "valid"
-      : "inconsistent";
-    record.document_verification = document_verified
-      ? "completed"
-      : "pending";
+    record.vehicle_verification = vehicle_verified ? "valid" : "inconsistent";
+    record.document_verification = document_verified ? "completed" : "pending";
     record.verification_status = "completed";
     record.verification_result = verification_result;
 
-    
-    await record.save();
-    if (verification_result.claim_eligibility) {
-      await claimVerificationService.verifyClaimsForRecord(record);
+    if (isApplicationRestricted()) return;
 
-      
+    await record.save();
+
+    if (isApplicationRestricted()) return;
+    if (verification_result.claim_eligibility) {
+      if (isApplicationRestricted()) return;
+      await claimVerificationService.verifyClaimsForRecord(record);
+      if (isApplicationRestricted()) return;
     } else {
       let reason;
       if (!customer_verified) {
@@ -246,41 +289,44 @@ const runVerification = async ({ records, verify = verificationService.verify, r
         reason = "Document verification failed";
       }
 
-      if(record.status === "Under 1st Lot Review") {
+      if (record.status === "Under 1st Lot Review") {
         const rejection = `First Lot Rejection - ${reason}`;
 
         record.status = "Processed 1st Lot - Submission Pending";
         record.firstLotApprovalStatus = "rejected";
         record.firstLotRejectedAt = new Date();
 
-        record.firstLotRejectionReason =
-          record.firstLotRejectionReason
-            ? `${record.firstLotRejectionReason}; ${rejection}`
-            : rejection;
+        record.firstLotRejectionReason = record.firstLotRejectionReason
+          ? `${record.firstLotRejectionReason}; ${rejection}`
+          : rejection;
 
         pushStatusHistory(record, record.status, rejection);
 
+        if (isApplicationRestricted()) return;
+
         await record.save();
-      }
-      else if (record.status === "Under Final Review") {
+
+        if (isApplicationRestricted()) return;
+      } else if (record.status === "Under Final Review") {
         const rejection = `Final Lot Rejection - ${reason}`;
 
         record.status = "Final Processing Done";
         record.finalApprovalStatus = "rejected";
         record.finalLotRejectedAt = new Date();
 
-        record.finalLotRejectionReason =
-          record.finalLotRejectionReason
-            ? `${record.finalLotRejectionReason}; ${rejection}`
-            : rejection;
+        record.finalLotRejectionReason = record.finalLotRejectionReason
+          ? `${record.finalLotRejectionReason}; ${rejection}`
+          : rejection;
 
         pushStatusHistory(record, record.status, rejection);
 
+        if (isApplicationRestricted()) return;
+
         await record.save();
+
+        if (isApplicationRestricted()) return;
       }
     }
-
-
   }
 
   console.log("\n===============================================");

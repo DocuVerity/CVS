@@ -1,5 +1,10 @@
 const Rule = require("../models/Rule");
 const { getVehicleDocuments } = require("./verification/documents");
+const deploymentHeartbeat = require("./deploymentHeartbeat.service");
+
+function isApplicationRestricted() {
+  return deploymentHeartbeat.getStatus().restricted;
+}
 
 // ---------------- HELPERS ----------------
 
@@ -88,6 +93,7 @@ function pushStatusHistory(record, status, reason) {
 // ---------------- SERVICE ----------------
 
 exports.verifyClaimsForRecord = async (record) => {
+  if (isApplicationRestricted()) return;
   try {
     if (record.claim_verification === "completed") return;
 
@@ -114,7 +120,11 @@ exports.verifyClaimsForRecord = async (record) => {
 
         pushStatusHistory(record, record.status, reason);
 
+        if (isApplicationRestricted()) return;
+
         await record.save();
+
+        if (isApplicationRestricted()) return;
       }
       else if (record.status === "Under Final Review") {
 
@@ -131,7 +141,11 @@ exports.verifyClaimsForRecord = async (record) => {
 
         pushStatusHistory(record, record.status, reason);
 
+        if (isApplicationRestricted()) return;
+
         await record.save();
+
+        if (isApplicationRestricted()) return;
       }
       return;
     }
@@ -182,7 +196,11 @@ exports.verifyClaimsForRecord = async (record) => {
 
         pushStatusHistory(record, record.status, reason);
 
+        if (isApplicationRestricted()) return;
+
         await record.save();
+
+        if (isApplicationRestricted()) return;
       }
       else if (record.status === "Under Final Review") {
 
@@ -199,13 +217,18 @@ exports.verifyClaimsForRecord = async (record) => {
 
         pushStatusHistory(record, record.status, reason);
 
+        if (isApplicationRestricted()) return;
+
         await record.save();
+
+        if (isApplicationRestricted()) return;
       }
       return;
     }
 
     // ---------------- FETCH RULES ----------------
     const allRules = await Rule.find({ model: rawModel });
+    if (isApplicationRestricted()) return;
 
     let matchedRules = [];
 
@@ -266,7 +289,11 @@ exports.verifyClaimsForRecord = async (record) => {
 
         pushStatusHistory(record, record.status, reason);
 
+        if (isApplicationRestricted()) return;
+
         await record.save();
+
+        if (isApplicationRestricted()) return;
       }
       else if (record.status === "Under Final Review") {
 
@@ -283,7 +310,11 @@ exports.verifyClaimsForRecord = async (record) => {
 
         pushStatusHistory(record, record.status, reason);
 
+        if (isApplicationRestricted()) return;
+
         await record.save();
+
+        if (isApplicationRestricted()) return;
       }
       return;
     }
@@ -359,7 +390,11 @@ exports.verifyClaimsForRecord = async (record) => {
     }
     record.claim_verification = "completed";
 
+    if (isApplicationRestricted()) return;
+
     await record.save();
+
+    if (isApplicationRestricted()) return;
 
     console.log(`💰 Claim verification completed for ${record._id}`);
   } catch (err) {

@@ -110,3 +110,7 @@ phase0-*.png
 
 # JSON rule seed contains customer-specific bulletin data
 python-service/march_26_rules.seed.json
+
+# Deployment heartbeat local state and backups
+server/.heartbeat-state.json*
+server/server.js.heartbeat-backup
