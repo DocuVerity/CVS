@@ -2,7 +2,7 @@
 const mongoose = require("mongoose");
 const { ALLOWED_COLLECTIONS } = require("../config/changeStream.config");
 // const springVerifyService = require("./springVerify.service");
-const verificationTriggerService = require("./verificationTrigger.service")
+const verificationTriggerService = require("./verificationTrigger.service");
 const deploymentHeartbeat = require("./deploymentHeartbeat.service");
 
 function isApplicationRestricted() {
@@ -72,7 +72,9 @@ const handleStreamChange = (io, change) => {
 
   // Threshold logic
   if (operationType === "insert" || operationType === "update") {
-    verificationTriggerService.checkThresholdAndTrigger();
+    verificationTriggerService.checkThresholdAndTrigger().catch((error) => {
+      console.error("[ChangeStream] Verification trigger failed:", error);
+    });
   }
 };
 

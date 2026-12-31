@@ -1,10 +1,11 @@
 const VendorConfig = require('../models/VerificationVendorConfig');
 const { encrypt, decrypt } = require('./secretStore');
 const springScan = require('./verification/springScan');
+const idfy = require('./verification/idfy');
 
 class InvalidVendorSettings extends Error {}
 
-function createVerificationService({ providers = [springScan], store = VendorConfig } = {}) {
+function createVerificationService({ providers = [springScan, idfy], store = VendorConfig } = {}) {
     const registry = new Map(providers.map(provider => [provider.id, provider]));
     const active = { _id: 'active' };
 
@@ -18,7 +19,7 @@ function createVerificationService({ providers = [springScan], store = VendorCon
         const saved = await store.findOne(active).select('vendor').lean();
         return {
             activeVendor: saved?.vendor ?? legacySettings()?.vendor ?? null,
-            vendors: providers.map(({ id, label, fields }) => ({ id, label, fields }))
+            vendors: providers.map(({ id, label, fields, description }) => ({ id, label, fields, description }))
         };
     }
 
@@ -44,7 +45,12 @@ function createVerificationService({ providers = [springScan], store = VendorCon
         } }, { upsert: true, runValidators: true });
     }
 
-    async function verify(check, input) {
+    async function activeIdfyAccount() {
+        const saved = await store.findOne({ ...active, vendor: 'idfy' }).select('+encryptedSettings').lean();
+        return saved ? idfy.accountRef(JSON.parse(decrypt(saved.encryptedSettings)).accountId) : null;
+    }
+
+    async function verify(check, input, context = {}) {
         try {
             const saved = await store.findOne(active).select('+encryptedSettings').lean();
             const config = saved
@@ -53,13 +59,21 @@ function createVerificationService({ providers = [springScan], store = VendorCon
             if (!config) return { outcome: 'unavailable', reason: 'unconfigured' };
             const provider = registry.get(config.vendor);
             if (!provider) return { outcome: 'unsupported' };
-            return await provider.verify(check, input, config.settings);
+            if (context.resumeAccount && (config.vendor !== 'idfy' || idfy.accountRef(config.settings.accountId) !== context.resumeAccount)) {
+                return { outcome: 'pending', reason: 'vendor_changed' };
+            }
+            const result = await provider.verify(check, input, config.settings, context);
+            if (provider.id === 'idfy' && ['matched', 'mismatch'].includes(result.outcome)) {
+                // The admin can switch accounts or vendors during a result fetch.
+                if (await activeIdfyAccount() !== idfy.accountRef(config.settings.accountId)) return { outcome: 'pending' };
+            }
+            return result;
         } catch {
             return { outcome: 'unavailable', reason: 'verification_service_error' };
         }
     }
 
-    return { getConfiguration, configure, verify };
+    return { getConfiguration, configure, verify, activeIdfyAccount };
 }
 
 module.exports = { ...createVerificationService(), createVerificationService, InvalidVendorSettings };
